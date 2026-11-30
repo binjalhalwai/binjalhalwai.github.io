@@ -1777,6 +1777,16 @@ SCREENER_BLOCK = r'''<style>
 #scr .scard{background:var(--p);border:1px solid var(--ln);border-radius:8px;padding:10px 12px;min-width:0;overflow-x:auto}
 #scr .scard h3{margin:0 0 8px;font-size:13px}
 #scr .scard .tw{border:0;max-height:none}
+#scr .bth-hd{display:flex;flex-wrap:wrap;gap:6px 18px;align-items:baseline;margin-bottom:10px}
+#scr .bth-hd h3{margin:0}
+#scr .bth-hd span{font-size:12px;color:var(--mu)}
+#scr .bth-hd b{color:var(--tx);font-size:13px}
+#scr .bth{display:grid;gap:7px}
+#scr .bth .br{display:grid;grid-template-columns:minmax(110px,160px) minmax(0,1fr) minmax(88px,120px);gap:10px;align-items:center;font-size:12px}
+#scr .bth .bb{height:10px;background:var(--ch,var(--p2));border:1px solid var(--ln);border-radius:5px;overflow:hidden}
+#scr .bth .bb i{display:block;height:100%;background:var(--ac2)}
+#scr .bth .bv{text-align:right;font-variant-numeric:tabular-nums}
+#scr .bth .bv small{color:var(--mu)}
 #scr svg.chart{width:100%;height:auto;display:block}
 #scr svg.chart text{fill:var(--tx);font-size:10px}
 #scr svg.chart line{stroke:var(--ln)}
@@ -1798,6 +1808,7 @@ SCREENER_BLOCK = r'''<style>
 
   <div id="v-mkt" class="subv" hidden>
     <div class="sst" id="m-sst"></div>
+    <div class="scard" id="m-breadth" style="margin-bottom:12px"></div>
     <div class="cgrid" id="m-grid"></div>
   </div>
 
@@ -1832,6 +1843,7 @@ SCREENER_BLOCK = r'''<style>
       <option value="nl">Near 52-week low (&lt; 5% above)</option>
       <option value="ut">Uptrend (LTP &gt; SMA20 &gt; SMA50)</option>
       <option value="mb">MACD positive (MACD &gt; 0)</option>
+      <option value="tl">Trend Leaders (5 of 5 trend checks; partial, no SMA150/200)</option>
     </select></div>
     <div class="note" id="sig-note"></div>
     <div class="tw" id="t-sig"></div>
@@ -1960,6 +1972,22 @@ const find=q=>{q=String(q||'').trim().toUpperCase();return R.find(r=>String(r[CO
   });
 })();
 
+/* ---------- RS Rank (1-99) and Trend Checks (derived from the export; nothing typed in per company) ---------- */
+(function(){
+  const pr=c=>{const a=R.map(r=>g(r,c)).filter(num).sort((x,y)=>x-y);return v=>{if(!num(v)||a.length<2)return null;let lo=0;while(lo<a.length&&a[lo]<v)lo++;return 100*lo/(a.length-1)}};
+  const p3=pr('3M'),p6=pr('6M'),p1=pr('1Y');
+  EX['RS Rank']={};EX['Trend Checks']={};
+  R.forEach(r=>{
+    const parts=[[p3(g(r,'3M')),.4],[p6(g(r,'6M')),.3],[p1(g(r,'1Y')),.3]].filter(x=>x[0]!=null);
+    const w=parts.reduce((a,x)=>a+x[1],0);
+    const rs=(parts.length>=2&&w>=.6)?Math.max(1,Math.min(99,Math.round(parts.reduce((a,x)=>a+x[0]*x[1],0)/w))):null;
+    EX['RS Rank'][r[CO]]=rs;
+    const px=g(r,'LTP'),s20=g(r,'SMA20'),s50=g(r,'SMA50'),bh=g(r,'% Below 52 Wk H'),al=g(r,'% Above 52 Wk L');
+    EX['Trend Checks'][r[CO]]=(num(px)&&num(s20)&&num(s50)&&num(bh)&&num(al)&&rs!=null)
+      ?(px>s50?1:0)+(s20>s50?1:0)+(bh<=25?1:0)+(al>=30?1:0)+(rs>=70?1:0):null;
+  });
+})();
+
 /* helpers shared with the FINANCIAL TOOLS (calculators) tab (same company data, no second database) */
 window.NNH_DATA={find:find,g:g,fmt:fmt,esc:esc,date:D.date,go:v=>go(v)};
 
@@ -2006,7 +2034,28 @@ function r_mkt(){
   const top=(title,col,asc,extra)=>{
     const rs=R.filter(r=>num(g(r,col))).sort((a,b)=>asc?g(a,col)-g(b,col):g(b,col)-g(a,col)).slice(0,8);
     return `<div class="scard"><h3>${title}</h3><div class="tw">${table(null,['Company','LTP',col].concat(extra||[]),rs).html}</div></div>`};
-  $('#m-grid').innerHTML=top('Top gainers today','% Change',false)+top('Top losers today','% Change',true)+top('Best 1-month','1M',false)+top('Worst 1-month','1M',true)+top('Most oversold (RSI)','RSI',true)+top('Highest dividend yield','Dividend Yield',false);
+  $('#m-grid').innerHTML=top('Top gainers today','% Change',false)+top('Top losers today','% Change',true)+top('Best 1-month','1M',false)+top('Worst 1-month','1M',true)+top('Most oversold (RSI)','RSI',true)+top('Highest dividend yield','Dividend Yield',false)+top('Highest RS rank (1-99)','RS Rank',false,['3M']);
+  breadth();
+}
+/* ---------- MARKET BREADTH (share of companies in the export; a description of past prices, not advice) ---------- */
+function breadth(){
+  const el=$('#m-breadth');if(!el)return;
+  const pct=(name,test)=>{let n=0,t=0;R.forEach(r=>{const v=test(r);if(v===null)return;t++;if(v)n++});return {name:name,n:n,t:t,p:t?100*n/t:null}};
+  const gt=(a,b)=>r=>{const x=g(r,a),y=g(r,b);return num(x)&&num(y)?x>y:null};
+  const rows=[pct('Above SMA 20',gt('LTP','SMA20')),pct('Above SMA 50',gt('LTP','SMA50')),pct('Above EMA 20',gt('LTP','EMA20')),
+    pct('Above EMA 50',gt('LTP','EMA50')),pct('SMA 20 above SMA 50',gt('SMA20','SMA50')),
+    pct('MACD positive',r=>num(g(r,'MACD'))?g(r,'MACD')>0:null)];
+  const hi=R.filter(r=>num(g(r,'% Below 52 Wk H'))&&g(r,'% Below 52 Wk H')<5).length;
+  const lo=R.filter(r=>num(g(r,'% Above 52 Wk L'))&&g(r,'% Above 52 Wk L')<5).length;
+  const ch=R.map(r=>g(r,'% Change')).filter(num),up=ch.filter(x=>x>0).length,dn=ch.filter(x=>x<0).length;
+  const p50=rows[1].p;
+  const lab=p50==null?'n/a':p50>=60?'Broad':p50>=40?'Mixed':'Narrow';
+  el.innerHTML=`<div class="bth-hd"><h3>Market breadth</h3><span>Participation (by SMA 50) <b>${lab}</b></span>`
+    +`<span>Advancers / decliners <b>${up} / ${dn}</b></span><span>Within 5% of 52W high / low <b>${hi} / ${lo}</b></span></div>`
+    +`<div class="bth">`+rows.map(x=>`<div class="br"><span>${x.name}</span><span class="bb"><i style="width:${x.p==null?0:x.p.toFixed(1)}%"></i></span>`
+    +`<span class="bv">${x.p==null?'–':x.p.toFixed(1)+'%'} <small>(${x.n}/${x.t})</small></span></div>`).join('')+`</div>`
+    +`<div class="note">Share of the ${R.length} companies in the export${D.date?' as of '+esc(D.date):''}. SMA 200 and daily history are not in the export, so there is no breadth trend yet. `
+    +`Participation: Broad &ge; 60%, Mixed 40&ndash;60%, Narrow &lt; 40% above SMA 50. This describes past prices and is not a recommendation.</div>`;
 }
 
 /* ---------- SCREENER ---------- */
@@ -2043,12 +2092,16 @@ function r_map(){
 const SIG={
   mom:r=>g(r,'1M')>10&&g(r,'3M')>10, os:r=>g(r,'RSI')<30, ob:r=>g(r,'RSI')>70,
   nh:r=>g(r,'% Below 52 Wk H')<5, nl:r=>g(r,'% Above 52 Wk L')<5,
-  ut:r=>g(r,'LTP')>g(r,'SMA20')&&g(r,'SMA20')>g(r,'SMA50'), mb:r=>g(r,'MACD')>0};
+  ut:r=>g(r,'LTP')>g(r,'SMA20')&&g(r,'SMA20')>g(r,'SMA50'), mb:r=>g(r,'MACD')>0, tl:r=>g(r,'Trend Checks')===5};
+let lastSig=null;
 function r_sig(){
-  const f=SIG[$('#sig-sel').value];
+  const mode=$('#sig-sel').value,f=SIG[mode];
+  if(lastSig!==mode){delete ST.sig;lastSig=mode}
   const rs=R.filter(r=>{try{return f(r)}catch(e){return false}});
-  const n=put('sig','#t-sig',['Company','LTP','% Change','1M','3M','RSI','MACD','% Below 52 Wk H','% Above 52 Wk L'],rs,{k:'RSI',asc:true});
-  $('#sig-note').textContent=`${n} companies match. Technical signals describe past price behaviour and are not buy/sell recommendations.`;
+  const tl=mode==='tl';
+  const n=put('sig','#t-sig',tl?['Company','LTP','% Change','RS Rank','Trend Checks','3M','6M','% Below 52 Wk H','% Above 52 Wk L','RSI']
+    :['Company','LTP','% Change','1M','3M','RSI','MACD','% Below 52 Wk H','% Above 52 Wk L'],rs,tl?{k:'RS Rank',asc:false}:{k:'RSI',asc:true});
+  $('#sig-note').textContent=`${n} companies match. `+(tl?'Trend Leaders pass all 5 checks: price above SMA 50, SMA 20 above SMA 50, within 25% of the 52-week high, at least 30% above the 52-week low, and RS Rank 70 or higher. RS Rank (1-99) ranks 3M, 6M and 1Y returns (weights 40/30/30) against the other companies in the export. SMA 150/200 are not in the export, so this is a partial trend check. ':'')+'Technical signals describe past price behaviour and are not buy/sell recommendations.';
 }
 
 /* ---------- scatter ---------- */
