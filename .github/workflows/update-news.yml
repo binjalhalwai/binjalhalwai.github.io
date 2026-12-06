@@ -32,6 +32,7 @@ on:
       - ai-photoshop.html
       - ai-lib/**
       - pdf-editor/**
+      - tools/**
       - og-image.png
 
 permissions:
