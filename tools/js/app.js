@@ -412,6 +412,7 @@ const CATS = ['All', 'Text', 'Documents', 'Data', 'Spreadsheets', 'Developer', '
 const app = $('#app');
 let cleanup = null;
 let routeToken = 0;
+let lastCard = null;      // the card that was clicked, so focus can return to it
 
 /* ------------------------------------------------------------- directory */
 
@@ -457,6 +458,8 @@ function renderDirectory() {
     grid.append(card);
   });
 
+  grid.addEventListener('click', e => { lastCard = e.target.closest ? e.target.closest('.card') : null; });
+
   function apply() {
     const q = query.toLowerCase().trim();
     const words = q ? q.split(/\s+/) : [];
@@ -493,60 +496,124 @@ function renderDirectory() {
   apply();
 }
 
-/* ------------------------------------------------------------- tool page */
+/* ------------------------------------------------------------- tool panel
+   The directory stays on the page the whole time. A tool opens in a full-screen
+   panel above it, so the search box, the chosen category and the scroll position
+   are exactly as the visitor left them when the panel is closed.
+   Every card is still a real link to #/app/tab, so deep links, "open in new tab",
+   the browser Back button and shared URLs keep working. */
+
+const DIR_TITLE = 'Work Tools — Binjal Hub';
+let panel = null, panelTitle = null, panelDesc = null, panelBody = null, panelScroll = null, panelName = null;
+let canGoBack = false;   // true once an in-page click/back-forward opened the panel (so Close can use history.back)
+
+function buildPanel() {
+  if (panel) return;
+  panelTitle = h('h1', { id: 'tpTitle' });
+  panelDesc = h('p');
+  panelBody = h('div', { class: 'tpbody' });
+  panelName = h('span', { class: 'tpname', 'aria-hidden': 'true' });
+  panelScroll = h('div', { class: 'tpscroll' },
+    h('div', { class: 'tpin' },
+      h('header', { class: 'toolhead' }, panelTitle, panelDesc),
+      panelBody));
+  panel = h('div', { id: 'toolPanel', class: 'tpanel', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tpTitle', hidden: true },
+    h('div', { class: 'tpbar' },
+      h('button', { type: 'button', class: 'btn gh sm tpback', onclick: closeTool }, '← All tools'),
+      panelName,
+      h('button', { type: 'button', class: 'btn sm tpclose', 'aria-label': 'Close tool and return to all tools', onclick: closeTool }, '✕ Close')),
+    panelScroll);
+  document.body.append(panel);
+}
+
+/* Everything behind the panel is made inert, so Tab and screen readers stay inside it. */
+function setBehind(open) {
+  document.querySelectorAll('main, .top, footer').forEach(el => {
+    if (open) el.setAttribute('inert', ''); else el.removeAttribute('inert');
+  });
+  document.documentElement.classList.toggle('tool-open', open);
+}
+
+function teardownTool() {
+  if (typeof cleanup === 'function') { try { cleanup(); } catch (e) { console.error(e); } }
+  cleanup = null;
+  if (panelBody) panelBody.innerHTML = '';
+}
+
+function hidePanel() {
+  teardownTool();
+  if (panel) panel.hidden = true;
+  setBehind(false);
+  document.title = DIR_TITLE;          // after cleanup, because some tools rewrite the title
+  const card = lastCard;
+  lastCard = null;
+  if (card && document.contains(card)) { try { card.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
+}
+
+function closeTool() {
+  if (canGoBack) { canGoBack = false; history.back(); return; }   // the hashchange handler hides the panel
+  try { history.replaceState(null, '', location.pathname + location.search + '#/'); } catch (e) { location.hash = '#/'; }
+  route(false);
+}
 
 async function renderTool(tool, tab, token) {
   document.title = `${tool.name} — Binjal Hub Work Tools`;
-  const body = h('div');
-  app.append(
-    h('nav', { class: 'crumb', 'aria-label': 'Breadcrumb' },
-      h('a', { href: '#/' }, 'All tools'), h('span', { 'aria-hidden': 'true' }, '›'),
-      h('span', {}, tool.name),
-    ),
-    h('header', { class: 'toolhead' },
-      h('h1', {}, tool.name),
-      h('p', {}, tool.desc),
-    ),
-    body,
-  );
+  panelTitle.textContent = tool.name;
+  panelName.textContent = tool.name;
+  panelDesc.textContent = tool.desc;
   try {
     const mod = await tool.load();
     if (token !== routeToken) return;   // a newer route took over while this module loaded
-    const result = mod.render(body, { tab });
+    const result = mod.render(panelBody, { tab });
     if (typeof result === 'function') cleanup = result;
   } catch (e) {
     console.error(e);
-    body.append(h('p', { class: 'msg err' }, 'This tool could not start: ' + (e && e.message ? e.message : e) +
+    panelBody.append(h('p', { class: 'msg err' }, 'This tool could not start: ' + (e && e.message ? e.message : e) +
       '. Please reload the page; if it keeps failing, check that every file in the tools folder was uploaded.'));
   }
 }
 
 function renderMissing(id) {
   document.title = 'Tool not found — Binjal Hub Work Tools';
-  app.append(h('div', { class: 'hero' },
-    h('h1', {}, 'That tool is not here'),
-    h('p', {}, `No tool named “${id}”. It may have moved — the directory lists everything that exists.`),
-    h('p', { style: { marginTop: '12px' } }, h('a', { class: 'btn', href: '#/' }, 'Back to all tools')),
-  ));
+  panelTitle.textContent = 'That tool is not here';
+  panelName.textContent = '';
+  panelDesc.textContent = `No tool named “${id}”. It may have moved — the directory lists everything that exists.`;
 }
 
 /* ------------------------------------------------------------- router */
 
-function route() {
-  if (typeof cleanup === 'function') { try { cleanup(); } catch (e) { console.error(e); } }
-  cleanup = null;
-  const token = ++routeToken;
+function route(viaNav) {
   const parts = decodeURIComponent((location.hash || '').replace(/^#\/?/, '')).trim().split('/').filter(Boolean);
-  app.innerHTML = '';
-  if (!parts.length) { renderDirectory(); return; }
+  if (!parts.length) {                      // directory
+    routeToken++;
+    canGoBack = false;
+    if (panel && !panel.hidden) hidePanel();
+    return;
+  }
   const [appId, tab] = parts;
   const tool = (tab && TOOLS.find(t => t.app === appId && t.tab === tab))
     || TOOLS.find(t => t.app === appId)
     || TOOLS.find(t => t.id === appId);
-  if (tool) renderTool(tool, tab, token);
-  else renderMissing(parts.join('/'));
-  window.scrollTo(0, 0);
+  buildPanel();
+  const wasOpen = !panel.hidden;
+  teardownTool();
+  const token = ++routeToken;
+  panel.hidden = false;
+  setBehind(true);
+  panelScroll.scrollTop = 0;
+  if (viaNav) canGoBack = true;
+  if (tool) renderTool(tool, tab, token); else renderMissing(parts.join('/'));
+  if (!wasOpen) { const c = panel.querySelector('.tpclose'); if (c) c.focus({ preventScroll: true }); }
 }
+
+/* Esc closes the panel, unless the visitor is typing or a dialog (e.g. "Add text") is open. */
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !panel || panel.hidden || e.defaultPrevented) return;
+  if (document.querySelector('body > .modal')) return;
+  const t = e.target;
+  if (t && t.closest && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+  closeTool();
+});
 
 /* Keep the page heading and title in step with the tab strip, so a shared
    #/app/tab link always names the function the visitor is looking at. */
@@ -556,15 +623,16 @@ document.addEventListener('worktools:tab', e => {
   if (!entry) return;
   const h1 = document.querySelector('.toolhead h1');
   const desc = document.querySelector('.toolhead p');
-  const crumb = document.querySelector('.crumb span:last-child');
+  const bar = document.querySelector('.tpname');
   if (h1) h1.textContent = entry.name;
   if (desc) desc.textContent = entry.desc;
-  if (crumb) crumb.textContent = entry.name;
+  if (bar) bar.textContent = entry.name;
   document.title = `${entry.name} — Binjal Hub Work Tools`;
 });
 
-window.addEventListener('hashchange', route);
-route();
+renderDirectory();
+window.addEventListener('hashchange', () => route(true));
+route(false);
 
 /* Theme toggle: same storage key as the rest of the site. */
 const themeBtn = $('#themeBtn');
