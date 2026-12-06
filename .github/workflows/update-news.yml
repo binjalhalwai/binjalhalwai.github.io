@@ -25,12 +25,14 @@ on:
   workflow_dispatch:          # lets you press "Run workflow" yourself
   push:                       # re-publish right after you upload a new screener file
     paths:
+      - .github/workflows/update-news.yml   # a fix to this file re-publishes the site at once
       - screener_public.json
       - nepse_news_hub.py
       - manual_headlines.txt
       - ai-photoshop.html
       - ai-lib/**
       - pdf-editor/**
+      - og-image.png
 
 permissions:
   contents: read
