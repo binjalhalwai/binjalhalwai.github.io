@@ -302,3 +302,7 @@ html.tool-open{overflow:hidden}
 /* The directory filters cards with the [hidden] attribute; .card{display:block} was overriding it,
    so search and category chips changed the counter but left every card on screen. */
 .card[hidden],.empty[hidden]{display:none}
+
+/* Inside the dashboard's WORK TOOLS tab (iframe): the dashboard already provides the site header and footer */
+html.embed .top,html.embed footer{display:none}
+html.embed main{padding-top:10px}
