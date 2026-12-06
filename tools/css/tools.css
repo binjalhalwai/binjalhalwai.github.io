@@ -269,3 +269,36 @@ footer .sp{flex:1}
 @media print{
   .top,footer,.crumbs,.actions{display:none!important}
 }
+
+/* ---------- in-page tool panel (a tool opens above the directory instead of replacing it) ---------- */
+html.tool-open{overflow:hidden}
+.tpanel{position:fixed;inset:0;z-index:40;display:flex;flex-direction:column;
+  height:100vh;height:100dvh;background:var(--bg);color:var(--tx);
+  animation:tpIn .14s ease-out}
+.tpanel[hidden]{display:none}
+@keyframes tpIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.tpanel{animation:none}}
+.tpbar{flex:0 0 auto;display:flex;align-items:center;gap:10px;padding:8px 14px;
+  background:var(--p);border-bottom:2px solid var(--ac)}
+.tpname{flex:1;min-width:0;font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tpclose{min-height:34px;padding:5px 14px;font-weight:700}
+.tpback{min-height:34px}
+.tpscroll{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.tpin{width:100%;max-width:1280px;margin:0 auto;padding:16px 14px 48px}
+@media (max-width:600px){
+  .tpbar{padding:8px 10px;gap:8px}
+  .tpin{padding:12px 10px 40px}
+  .tpback{padding:4px 8px}
+  .tpname{font-size:13px}
+}
+@media print{
+  html.tool-open main,html.tool-open .top,html.tool-open footer,.tpbar{display:none!important}
+  html.tool-open{overflow:visible!important}
+  .tpanel{position:static!important;display:block!important;height:auto!important;animation:none!important}
+  .tpscroll{overflow:visible!important}
+  .tpin{max-width:none!important;padding:0!important}
+}
+
+/* The directory filters cards with the [hidden] attribute; .card{display:block} was overriding it,
+   so search and category chips changed the counter but left every card on screen. */
+.card[hidden],.empty[hidden]{display:none}
