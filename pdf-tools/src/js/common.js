@@ -393,7 +393,7 @@
         ['Title', 'Author', 'Subject', 'Keywords', 'Creator', 'Producer'].forEach(function (k) {
           try { var v = doc['get' + k](); if (v && /[\x00-\x08\x0e-\x1f\ufffd\u0080-\u009f]/.test(v)) doc['set' + k](k === 'Keywords' ? [] : ''); } catch (e) { try { doc['set' + k](k === 'Keywords' ? [] : ''); } catch (e2) { /* ignore */ } }
         });
-        doc.setProducer('Binjal Halwai PDF Tools'); doc.setCreator('Binjal Halwai PDF Tools');
+        doc.setProducer('Binjal Hub PDF Tools'); doc.setCreator('Binjal Hub PDF Tools');
       }
       return doc;
     } catch (e) {

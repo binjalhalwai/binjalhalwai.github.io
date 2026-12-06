@@ -257,7 +257,7 @@
   async function build(list, b) {
     PT.ensureEngines(true, false);
     var out = await PDFLib.PDFDocument.create();
-    out.setProducer('Binjal Halwai PDF Tools'); out.setCreator('Binjal Halwai PDF Tools');
+    out.setProducer('Binjal Hub PDF Tools'); out.setCreator('Binjal Hub PDF Tools');
     var bySrc = new Map();
     list.forEach(function (it) {
       if (it.blank) return; var s = srcs.get(it.src); if (s.kind !== 'pdf') return;
@@ -494,7 +494,7 @@
     var res = await PT.run('Merging PDFs...', async function (b) {
       PT.ensureEngines(true, false);
       var out = await PDFLib.PDFDocument.create(), total = 0;
-      out.setProducer('Binjal Halwai PDF Tools'); out.setCreator('Binjal Halwai PDF Tools');
+      out.setProducer('Binjal Hub PDF Tools'); out.setCreator('Binjal Hub PDF Tools');
       for (var i = 0; i < files.length; i++) {
         b.check(); b.set(i / files.length, 'Adding ' + files[i].name + ' (' + (i + 1) + ' of ' + files.length + ')'); await PT.tick();
         var lib = await PT.loadLib(files[i].info);
@@ -574,7 +574,7 @@
         var lib = await PT.loadLib(info), res = [];
         for (var i = 0; i < groups.length; i++) {
           b.check(); b.set(i / groups.length, 'File ' + (i + 1) + ' of ' + groups.length); await PT.tick();
-          var d = await PDFLib.PDFDocument.create(); d.setProducer('Binjal Halwai PDF Tools');
+          var d = await PDFLib.PDFDocument.create(); d.setProducer('Binjal Hub PDF Tools');
           (await d.copyPages(lib, groups[i])).forEach(function (pg) { d.addPage(pg); });
           res.push({ name: names[i], blob: PT.pdfBlob(await PT.saveDoc(d)), pages: groups[i].length });
         }
@@ -811,7 +811,7 @@
       return { bytes: await PT.saveDoc(doc), pictures: seen, changed: done };
     }
     async function raster(b, L) {
-      var out = await PDFLib.PDFDocument.create(); out.setProducer('Binjal Halwai PDF Tools');
+      var out = await PDFLib.PDFDocument.create(); out.setProducer('Binjal Hub PDF Tools');
       for (var p = 1; p <= info.numPages; p++) {
         b.check(); b.set((p - 1) / info.numPages, 'Page ' + p + ' of ' + info.numPages); await PT.tick();
         var r = await PT.renderPage(info.doc, p, { scale: L.scale });
@@ -887,7 +887,7 @@
       var total = 0, good = 0, bad = [];
       if (src) {
         total = src.getPageCount();
-        var dst = await PDFLib.PDFDocument.create(); dst.setProducer('Binjal Halwai PDF Tools');
+        var dst = await PDFLib.PDFDocument.create(); dst.setProducer('Binjal Hub PDF Tools');
         for (var i = 0; i < total; i++) {
           b.check(); b.set(0.15 + 0.5 * i / Math.max(1, total), 'Page ' + (i + 1) + ' of ' + total); if (i % 5 === 0) await PT.tick();
           try { var cp = await dst.copyPages(src, [i]); dst.addPage(cp[0]); good++; } catch (e) { bad.push(i + 1); }
@@ -1015,7 +1015,7 @@
     var size = val(opt.size), orient = val(opt.orient), m = parseFloat(val(opt.margin)) * 72 / 25.4;
     var res = await PT.run('Creating PDF...', async function (b) {
       PT.ensureEngines(true, false);
-      var doc = await PDFLib.PDFDocument.create(); doc.setProducer('Binjal Halwai PDF Tools'); doc.setCreator('Binjal Halwai PDF Tools');
+      var doc = await PDFLib.PDFDocument.create(); doc.setProducer('Binjal Hub PDF Tools'); doc.setCreator('Binjal Hub PDF Tools');
       for (var i = 0; i < imgs.length; i++) {
         b.check(); b.set(i / imgs.length, 'Image ' + (i + 1) + ' of ' + imgs.length); await PT.tick();
         var it = imgs[i], emb = await PT.embedImage(doc, it.img), w = it.img.width, hh = it.img.height, rot = it.rot;
@@ -1662,7 +1662,7 @@
 
 }
  };
- var TITLES={"home": "PDF Tools - Free, private PDF tools | Binjal Halwai", "organize": "Organize PDF pages | PDF Tools", "merge": "Merge PDF files | PDF Tools", "split": "Split PDF | PDF Tools", "rotate": "Rotate PDF pages | PDF Tools", "crop": "Crop PDF | PDF Tools", "compress": "Compress PDF | PDF Tools", "repair": "Repair PDF | PDF Tools", "jpg-to-pdf": "JPG to PDF | PDF Tools", "pdf-to-jpg": "PDF to JPG | PDF Tools", "word-to-pdf": "Word to PDF | PDF Tools", "watermark": "Add watermark to PDF | PDF Tools", "page-numbers": "Add page numbers to PDF | PDF Tools", "edit": "Edit PDF | PDF Tools", "protect": "Protect PDF with a password | PDF Tools", "unlock": "Unlock PDF | PDF Tools"};
+ var TITLES={"home": "PDF Tools - Free, private PDF tools | Binjal Hub", "organize": "Organize PDF pages | PDF Tools", "merge": "Merge PDF files | PDF Tools", "split": "Split PDF | PDF Tools", "rotate": "Rotate PDF pages | PDF Tools", "crop": "Crop PDF | PDF Tools", "compress": "Compress PDF | PDF Tools", "repair": "Repair PDF | PDF Tools", "jpg-to-pdf": "JPG to PDF | PDF Tools", "pdf-to-jpg": "PDF to JPG | PDF Tools", "word-to-pdf": "Word to PDF | PDF Tools", "watermark": "Add watermark to PDF | PDF Tools", "page-numbers": "Add page numbers to PDF | PDF Tools", "edit": "Edit PDF | PDF Tools", "protect": "Protect PDF with a password | PDF Tools", "unlock": "Unlock PDF | PDF Tools"};
  function route(){var r=(typeof window.__PDF_ROUTE==='string'?window.__PDF_ROUTE:(location.hash||'#/')).replace(/^#\/?/,'').replace(/\/$/,'');return TOOLJS[r]?r:'home';}
  /* inside AI Photoshop the tool links ask the parent page to load the chosen tool (works from file:// too) */
  document.addEventListener('click',function(e){
@@ -1671,9 +1671,9 @@
    var href=a.getAttribute('href')||'';
    if(/^#\//.test(href)){ e.preventDefault(); parent.postMessage({pdfNav:href},'*'); return; }
    /* A link that only points inside this page (such as the "Skip to main content" link) must not navigate: this page is shown through
-      srcdoc, where a plain #name link would load the whole parent site (the NewsPortal) inside the frame. Move focus there instead. */
+      srcdoc, where a plain #name link would load the whole parent site (the Binjal Hub site) inside the frame. Move focus there instead. */
    if(href.charAt(0)==='#'){ e.preventDefault(); var id=href.slice(1), t=id&&document.getElementById(id); if(t){ if(!t.hasAttribute('tabindex')) t.setAttribute('tabindex','-1'); t.focus(); if(t.scrollIntoView) t.scrollIntoView(); } return; }
-   /* links with an explicit target (the "NewsPortal" link uses _top) are left alone; any other web link opens in a new tab, never inside the frame */
+   /* links with an explicit target (the "Binjal Hub" link uses _top) are left alone; any other web link opens in a new tab, never inside the frame */
    if(a.target) return;
    if(/^https?:/i.test(a.href)){ e.preventDefault(); window.open(a.href,'_blank','noopener'); }
  },true);
