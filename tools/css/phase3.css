@@ -1,0 +1,137 @@
+/* phase3.css — styles for the round-3 apps. Loaded after tools.css and
+   phase2.css, and uses only the site's existing colour tokens. */
+
+/* ---------------------------------------------------------------- layout */
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+.grid3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
+.grid2 > h4, .grid3 > h4 { margin: 0 0 6px; }
+.row.wrap { flex-wrap: wrap; }
+.row > canvas { max-width: 100%; }
+.inline { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--mut); }
+.inline select { width: auto; }
+.check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; }
+.check input { width: auto; }
+.lbl { display: block; font-size: 12px; font-weight: 700; color: var(--mut); margin-bottom: 6px; text-transform: uppercase; letter-spacing: .03em; }
+.center { text-align: center; }
+.up { color: #2f7d4f; }
+.down { color: #b04545; }
+[data-theme="dark"] .up { color: #8fd6a8; }
+[data-theme="dark"] .down { color: #f0a0a0; }
+.callout { border-left: 3px solid var(--ac); background: var(--ch, rgba(163,181,101,.08)); padding: 10px 12px; border-radius: 6px; font-size: 13px; line-height: 1.5; }
+.formula { border: 1px solid var(--ln); border-radius: 8px; padding: 10px 12px; margin-top: 12px; }
+.formula summary { cursor: pointer; font-weight: 700; font-size: 13px; }
+.formula p { margin: 8px 0 0; font-size: 13px; line-height: 1.6; color: var(--mut); }
+
+/* ---------------------------------------------------------------- tables */
+.tablebox { margin-top: 12px; }
+.tblbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 8px; }
+.tblbar input { max-width: 280px; }
+.tablewrap { overflow: auto; max-width: 100%; border: 1px solid var(--ln); border-radius: 8px; }
+.dataTable { border-collapse: collapse; width: 100%; font-size: 13px; background: var(--p); }
+.dataTable th, .dataTable td { padding: 7px 9px; border-bottom: 1px solid var(--ln); text-align: left; vertical-align: top; white-space: nowrap; }
+.dataTable th { position: sticky; top: 0; background: var(--ch, var(--p)); font-weight: 700; font-size: 12px; z-index: 1; cursor: pointer; }
+.dataTable th[aria-sort="none"] { cursor: pointer; }
+.dataTable tbody tr:hover { background: var(--ch, rgba(163,181,101,.08)); }
+.dataTable td.n { text-align: right; font-variant-numeric: tabular-nums; }
+.dataTable tr.clickable { cursor: pointer; }
+.dataTable input { min-width: 70px; }
+.pager { display: flex; gap: 10px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.dataTable td input[type="text"] { width: 100%; min-width: 110px; }
+
+/* ---------------------------------------------------------------- charts */
+canvas[data-h] { width: 100%; display: block; border: 1px solid var(--ln); border-radius: 8px; background: var(--p); }
+.editCanvas { width: 100%; max-width: 900px; display: block; margin-top: 12px; border: 1px solid var(--ln); border-radius: 8px; background: #fff; }
+.checkboxGrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; margin-top: 6px; }
+
+/* ---------------------------------------------------------------- image tools */
+.compareWrap { position: relative; margin-top: 12px; }
+.compareCanvas { width: 100%; display: block; border: 1px solid var(--ln); border-radius: 8px; }
+.compareTag { position: absolute; top: 8px; padding: 3px 8px; border-radius: 4px; background: rgba(20,23,11,.72); color: #fff; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; }
+.compareTag.left { left: 8px; }
+.compareTag.right { right: 8px; }
+.perspStage { position: relative; margin-top: 12px; overflow: hidden; border: 1px solid var(--ln); border-radius: 8px; background: var(--ch, #f3f4ec); }
+.perspCanvas { display: block; width: 100%; max-width: 760px; touch-action: none; cursor: crosshair; }
+
+/* ---------------------------------------------------------------- regex / dev */
+.regexView { white-space: pre-wrap; word-break: break-word; font-family: Consolas, monospace; font-size: 13px; line-height: 1.6; padding: 12px; border: 1px solid var(--ln); border-radius: 8px; max-height: 320px; overflow: auto; background: var(--p); }
+.regexView mark { background: rgba(163,181,101,.45); color: inherit; border-radius: 2px; padding: 0 1px; }
+.cronGrid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.cronSentence { font-size: 15px; font-weight: 600; margin: 6px 0 4px; }
+.cronRuns { margin: 4px 0 10px 18px; font-size: 13px; line-height: 1.7; color: var(--mut); }
+
+/* ---------------------------------------------------------------- seo */
+.serp { border: 1px solid var(--ln); border-radius: 8px; padding: 14px; max-width: 640px; background: var(--p); display: grid; gap: 3px; }
+.serpUrl { font-size: 12px; color: var(--mut); }
+.serpTitle { font-size: 19px; color: #1a0dab; line-height: 1.3; }
+[data-theme="dark"] .serpTitle { color: #8ab4f8; }
+.serpDesc { font-size: 13px; color: var(--mut); line-height: 1.5; }
+.ogCard { border: 1px solid var(--ln); border-radius: 10px; overflow: hidden; max-width: 520px; background: var(--p); }
+.ogCard img { width: 100%; aspect-ratio: 1.91/1; object-fit: cover; display: block; background: var(--ch); }
+.ogImageFallback { aspect-ratio: 1.91/1; display: grid; place-items: center; background: var(--ch, #eef0e4); color: var(--mut); font-size: 13px; text-align: center; padding: 12px; }
+.ogBody { padding: 10px 12px 12px; display: grid; gap: 4px; }
+.ogBody small { color: var(--mut); font-size: 11px; letter-spacing: .05em; }
+.ogBody p { margin: 0; font-size: 13px; color: var(--mut); }
+
+/* ---------------------------------------------------------------- kanban */
+.kanban { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.kcol { border: 1px solid var(--ln); border-radius: 10px; background: var(--ch, rgba(0,0,0,.025)); display: flex; flex-direction: column; min-height: 260px; }
+.khead { display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--ln); }
+.kcount { font-size: 12px; color: var(--mut); }
+.kbody { padding: 10px; display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 90px; }
+.kbody.over { background: rgba(163,181,101,.12); }
+.kcard { background: var(--p); border: 1px solid var(--ln); border-radius: 8px; padding: 8px 10px; font-size: 13px; display: flex; flex-direction: column; gap: 6px; cursor: grab; }
+.kcard.dragging { opacity: .5; }
+.kacts { display: flex; gap: 4px; justify-content: flex-end; }
+.kacts .btn { padding: 2px 7px; min-height: 24px; font-size: 12px; }
+.kadd { margin: 0 10px 10px; }
+@media (max-width: 720px) { .kanban { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- habits / planner */
+.habitTable th.center, .habitTable td.center { text-align: center; }
+.habitTable th small { display: block; font-weight: 400; color: var(--mut); }
+.plannerTable .timeCol { width: 70px; color: var(--mut); font-variant-numeric: tabular-nums; }
+.plannerTable td input { border: 0; background: transparent; width: 100%; padding: 4px 2px; }
+.plannerTable td input:focus { outline: 2px solid var(--ac); border-radius: 4px; background: var(--p); }
+.nowRow { background: rgba(163,181,101,.18); }
+.scoreRow { display: grid; grid-template-columns: 34px minmax(90px, 1fr) 2fr 52px; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--ln); font-size: 13px; }
+.rank { color: var(--mut); font-weight: 700; }
+.scoreBar { background: var(--ch, #eef0e4); border-radius: 20px; height: 10px; overflow: hidden; }
+.scoreBar span { display: block; height: 100%; background: var(--ac); border-radius: 20px; }
+.scoreName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------------------------------------------------------------- calculator */
+.calcDisplay { font-family: Consolas, monospace; font-size: 22px; text-align: right; padding: 12px; letter-spacing: .02em; }
+.calcResult { font-family: Consolas, monospace; font-size: 26px; text-align: right; color: var(--ac); font-weight: 700; min-height: 36px; overflow-wrap: anywhere; }
+.calcPad { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; flex: 1; min-width: 240px; }
+.calcKey { padding: 14px 0; border-radius: 8px; border: 1px solid var(--ln); background: var(--p); color: var(--tx); font-size: 17px; font-weight: 600; cursor: pointer; }
+.calcKey:hover { background: var(--ch, #eef0e4); }
+.calcKey.fn { background: var(--ch, #f1f2e9); color: var(--mut); font-size: 15px; }
+.calcKey.eq { background: var(--ac); color: var(--onac); border-color: transparent; }
+.calcSide { display: flex; flex-direction: column; gap: 8px; min-width: 76px; }
+.calcSide .btn { min-height: 34px; }
+.calcHistory { margin: 0 0 0 18px; font-size: 13px; line-height: 1.8; color: var(--mut); font-family: Consolas, monospace; }
+.calcHistory b { color: var(--tx); float: right; }
+
+/* ---------------------------------------------------------------- citations / cards */
+.citeText { font-size: 15px; line-height: 1.7; padding: 12px; border: 1px solid var(--ln); border-radius: 8px; background: var(--p); }
+.citeOut p { margin: 0; }
+.flashcard { border: 1px solid var(--ln); border-radius: 12px; background: var(--p); min-height: 170px; display: flex; flex-direction: column; gap: 10px; justify-content: center; align-items: center; text-align: center; padding: 20px; cursor: pointer; }
+.flashcard b { font-size: 22px; line-height: 1.4; }
+.flashcard small { color: var(--mut); text-transform: uppercase; letter-spacing: .05em; font-size: 11px; }
+
+/* ---------------------------------------------------------------- print */
+@media print {
+  .substabs, header.top, footer, .kanban .kacts, .plannerTable td input { display: none !important; }
+  .plannerTable { font-size: 12px; }
+  .plannerTable td { border-bottom: 1px dotted #999; }
+  body { background: #fff; }
+}
+
+/* ---------------------------------------------------------------- small screens */
+@media (max-width: 560px) {
+  .cronGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .calcPad { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .scoreRow { grid-template-columns: 28px 1fr 40px; }
+  .scoreBar { display: none; }
+  .dataTable th, .dataTable td { padding: 6px 7px; }
+}

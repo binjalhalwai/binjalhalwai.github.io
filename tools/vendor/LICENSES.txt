@@ -1,0 +1,29 @@
+Vendored third-party libraries — all unmodified, all permissively licensed.
+These files are served as-is from tools/vendor/ and are never edited.
+Keep this notice with them when you copy the tools folder into the repository.
+
+1) qrcode-generator.js
+   QR Code Generator for JavaScript 1.4.4
+   Copyright (c) 2009 Kazuhiko Arase
+   URL: http://www.d-project.com/
+   License: MIT — http://www.opensource.org/licenses/mit-license.php
+   Source: https://www.npmjs.com/package/qrcode-generator (unpkg.com/qrcode-generator@1.4.4/qrcode.js)
+   The words "QR Code" are a registered trademark of DENSO WAVE INCORPORATED.
+   Used for: encoding URL / text / vCard / Wi-Fi payloads into a QR module matrix.
+
+2) jsQR.js
+   jsQR 1.4.0 — pure JavaScript QR code reading library
+   Copyright (c) 2017 Cosmo Wolfe
+   License: Apache License 2.0 — https://www.apache.org/licenses/LICENSE-2.0
+   Source: https://github.com/cozmo/jsQR (unpkg.com/jsqr@1.4.0/dist/jsQR.js)
+   Used for: decoding a QR code from an uploaded image or a camera frame.
+
+3) jszip.min.js
+   JSZip 3.10.2
+   Copyright (c) 2009-2016 Stuart Knightley, David Duponchel, Franz Buchinger, António Afonso
+   License: MIT or GPLv3 (dual) — https://github.com/Stuk/jszip/blob/main/LICENSE.markdown
+   Source: copied unchanged from the project's own pdf-editor/vendor/jszip/jszip.min.js
+   Used for: packaging batch-converted images into one ZIP download.
+
+No other third-party code is used. The application code (index.html, css/tools.css,
+js/*.js) was written for this project and contains no external requests.
