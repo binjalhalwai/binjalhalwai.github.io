@@ -1739,6 +1739,10 @@ SCREENER_BLOCK = r'''<style>
 .vtabs.sub{padding:6px 14px;gap:6px;align-items:center;background:var(--p2);border-bottom:1px solid var(--ln)}
 .vtabs.sub button{border-radius:16px;min-height:30px;padding:4px 12px;font-size:11.5px}
 .vtabs.sub button.on{background:var(--ac);color:var(--onac)}
+.vtabs a.vtablink{border:1px solid var(--ln);background:var(--p);color:var(--ac);border-radius:8px 8px 0 0;padding:8px 14px;font-weight:700;font-size:12px;min-height:38px;flex:0 0 auto;display:inline-flex;align-items:center;text-decoration:none;transition:all .15s ease}
+.vtabs a.vtablink:hover{background:var(--ac);color:var(--onac);border-color:transparent;text-decoration:none}
+@media(max-width:480px){.vtabs:not(.sub) a.vtablink{padding:9px 7px;font-size:11px;justify-content:center;border-radius:8px}}
+@media(max-width:700px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
 #scr{padding:12px 16px;max-width:1400px;margin:0 auto;min-width:0}
 #scr [hidden]{display:none!important}
 #scr .sdt{color:var(--mu);margin-bottom:8px;font-size:11px}
@@ -2027,7 +2031,7 @@ window.NNH_DATA={find:find,g:g,fmt:fmt,esc:esc,date:D.date,go:v=>go(v)};
 
 /* ---------- tabs ---------- */
 const nav=document.createElement('nav');nav.className='vtabs';nav.setAttribute('aria-label','Sections');
-nav.innerHTML='<button class="on" data-v="n">MARKET NEWS<em>LATEST</em></button><button data-v="scr">STOCK SCREENER</button><button data-v="calc">FINANCIAL TOOLS</button><button data-v="aiph">AI STUDIO</button>';
+nav.innerHTML='<button class="on" data-v="n">MARKET NEWS<em>LATEST</em></button><button data-v="scr">STOCK SCREENER</button><button data-v="calc">FINANCIAL TOOLS</button><button data-v="aiph">AI STUDIO</button><a class="vtablink" href="tools/" title="Free browser tools: text, PDF, images, spreadsheets, finance, SEO">WORK TOOLS</a>';
 const sub=document.createElement('nav');sub.className='vtabs sub';sub.setAttribute('aria-label','Stock screener tools');sub.hidden=true;
 sub.innerHTML=[['v-mkt','MARKET'],['v-s','SCREENER'],['v-map','HEATMAP'],['v-sig','SIGNALS'],['v-val','VALUATION'],['v-qua','QUALITY'],['v-div','DIVIDENDS'],['v-cmp','COMPARE'],['v-360','STOCK 360'],['v-bnk','BANKING'],['v-hyd','HYDROPOWER'],['v-wch','WATCHLIST']]
  .map(a=>`<button data-v="${a[0]}">${a[1]}</button>`).join('');
@@ -7497,7 +7501,7 @@ def cmd_publish(args):
     site = "https://binjalhalwai.github.io"
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {site}/sitemap.xml\n", encoding="utf-8")
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    sm = "".join(f"<url><loc>{site}{u}</loc><lastmod>{stamp}</lastmod></url>" for u in ("/", "/ai-photoshop.html", "/pdf-editor/"))
+    sm = "".join(f"<url><loc>{site}{u}</loc><lastmod>{stamp}</lastmod></url>" for u in ("/", "/ai-photoshop.html", "/pdf-editor/", "/tools/"))
     (out / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                                      + sm + "</urlset>\n", encoding="utf-8")
     og = here / "og-image.png"                                  # social-share preview image (1200x630), optional
@@ -7515,6 +7519,7 @@ def cmd_publish(args):
     folders = {
         "ai-lib": (("realesr-general-x4v3.onnx", "ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"), ()),
         "pdf-editor": (("index.html", "js/main.js", "css/editor.css"), ("tests", "node_modules", "build-standalone.mjs", "README.md", "PDF-Editor-Local.html")),
+        "tools": (("index.html", "css/tools.css", "css/phase2.css", "css/phase3.css", "js/app.js", "js/shared.js", "js/shared3.js"), ("README.md",)),
     }
     for name, (required, skip) in folders.items():
         src = here / name
