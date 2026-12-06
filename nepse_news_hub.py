@@ -2031,7 +2031,7 @@ window.NNH_DATA={find:find,g:g,fmt:fmt,esc:esc,date:D.date,go:v=>go(v)};
 
 /* ---------- tabs ---------- */
 const nav=document.createElement('nav');nav.className='vtabs';nav.setAttribute('aria-label','Sections');
-nav.innerHTML='<button class="on" data-v="n">MARKET NEWS<em>LATEST</em></button><button data-v="scr">STOCK SCREENER</button><button data-v="calc">FINANCIAL TOOLS</button><button data-v="aiph">AI STUDIO</button><a class="vtablink" href="tools/" title="Free browser tools: text, PDF, images, spreadsheets, finance, SEO">WORK TOOLS</a>';
+nav.innerHTML='<button class="on" data-v="n">MARKET NEWS<em>LATEST</em></button><button data-v="scr">STOCK SCREENER</button><button data-v="calc">FINANCIAL TOOLS</button><button data-v="aiph">AI STUDIO</button><button data-v="wt" title="Free browser tools: text, PDF, images, spreadsheets, finance, SEO">WORK TOOLS</button>';
 const sub=document.createElement('nav');sub.className='vtabs sub';sub.setAttribute('aria-label','Stock screener tools');sub.hidden=true;
 sub.innerHTML=[['v-mkt','MARKET'],['v-s','SCREENER'],['v-map','HEATMAP'],['v-sig','SIGNALS'],['v-val','VALUATION'],['v-qua','QUALITY'],['v-div','DIVIDENDS'],['v-cmp','COMPARE'],['v-360','STOCK 360'],['v-bnk','BANKING'],['v-hyd','HYDROPOWER'],['v-wch','WATCHLIST']]
  .map(a=>`<button data-v="${a[0]}">${a[1]}</button>`).join('');
@@ -2050,26 +2050,38 @@ nav.setAttribute('role','tablist');sub.setAttribute('role','tablist');
 });
 let curV='n',lastSub='v-mkt';
 function go(v){
-  const calc=(v==='calc'),aip=(v==='aiph');
+  const calc=(v==='calc'),aip=(v==='aiph'),wt=(v==='wt');
   if(v==='scr')v=lastSub;                       // STOCK SCREENER tab -> reopen the last tool used
-  if(v!=='n'&&!calc&&!aip&&!sub.querySelector(`[data-v="${v}"]`))return;
+  if(v!=='n'&&!calc&&!aip&&!wt&&!sub.querySelector(`[data-v="${v}"]`))return;
   const news=(v==='n');
-  if(!news&&!calc&&!aip)lastSub=v;
-  nav.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===(news?'n':calc?'calc':aip?'aiph':'scr')));
-  sub.hidden=news||calc||aip;
+  if(!news&&!calc&&!aip&&!wt)lastSub=v;
+  nav.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===(news?'n':calc?'calc':aip?'aiph':wt?'wt':'scr')));
+  sub.hidden=news||calc||aip||wt;
   sub.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===v));
   const cn=document.getElementById('calc-nav');if(cn)cn.hidden=!calc;
   ['.stats','.lay'].forEach(q=>{const el=document.querySelector(q);if(el)el.style.display=news?'':'none'});
-  const sec=document.getElementById('scr');if(sec)sec.hidden=news||calc||aip;
+  const sec=document.getElementById('scr');if(sec)sec.hidden=news||calc||aip||wt;
   const ap=document.getElementById('aiph');if(ap)ap.hidden=!aip;
+  const wte=document.getElementById('wt');if(wte){wte.hidden=!wt;const wf=document.getElementById('wtFrame');if(wt&&wf&&!wf.getAttribute('src'))wf.setAttribute('src','tools/?embed=1')}
   const cs=document.getElementById('calc');if(cs)cs.hidden=!calc;
   curV=v;
   if(calc){if(window.NNH_CALC)window.NNH_CALC.show()}
   else{try{if(/^#calc/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
-  if(!news&&!calc&&!aip){document.querySelectorAll('#scr .subv').forEach(el=>{el.hidden=(el.id!==v)});renderView()}
+  try{if(wt){if(location.hash!=='#worktools')history.replaceState(null,'',location.pathname+location.search+'#worktools')}else if(/^#worktools/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  if(!news&&!calc&&!aip&&!wt){document.querySelectorAll('#scr .subv').forEach(el=>{el.hidden=(el.id!==v)});renderView()}
   window.scrollTo(0,0);
+  if(wt)wtFit(true);
 }
+/* WORK TOOLS frame: fill the screen below the sticky site header, so the tool's own Close button is never hidden under it */
+function wtFit(scroll){
+  const wte=document.getElementById('wt'),f=document.getElementById('wtFrame');if(!wte||wte.hidden||!f)return;
+  const t=document.querySelector('.top'),th=t?Math.round(t.getBoundingClientRect().height):0;
+  f.style.height=Math.max(420,window.innerHeight-th-14)+'px';
+  if(scroll)window.scrollTo(0,Math.max(0,Math.round(wte.getBoundingClientRect().top+window.scrollY-th)));
+}
+window.addEventListener('resize',()=>wtFit(false));
 nav.onclick=sub.onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
+window.addEventListener('load',()=>{if(/^#worktools/.test(location.hash))go('wt')});
 
 /* ---------- MARKET ---------- */
 function r_mkt(){
@@ -2532,6 +2544,15 @@ CALCULATORS_BLOCK = r'''<style>
 </style>
 <nav class="vtabs sub" id="calc-nav" aria-label="Financial tools" hidden></nav>
 <section id="calc" hidden aria-label="Financial tools"><div id="calc-body"></div></section>
+<style>
+/* WORK TOOLS tab: the tools/ app is shown inside this page, so the visitor never leaves the dashboard */
+#wt{max-width:1280px;margin:0 auto;padding:10px 12px 22px;min-width:0}
+#wt[hidden]{display:none!important}
+#wt iframe{display:block;width:100%;height:calc(100vh - 150px);height:calc(100dvh - 150px);min-height:560px;border:1px solid var(--ln);border-radius:8px;background:var(--bg)}
+#wt .wtnote{margin:8px 2px 0;font-size:12px;color:var(--mu)}
+@media(max-width:600px){#wt{padding:8px 6px 18px}#wt iframe{height:calc(100vh - 120px);height:calc(100dvh - 120px);min-height:480px}}
+</style>
+<section id="wt" hidden aria-label="Work Tools"><iframe id="wtFrame" title="Work Tools: free browser tools" allow="clipboard-read; clipboard-write" referrerpolicy="same-origin"></iframe><p class="wtnote">Tools run inside this page. <a href="tools/" target="_blank" rel="noopener">Open Work Tools in its own tab</a> if you prefer a full page.</p></section>
 <script>
 /*
  * bs_core.js - BS (Bikram Sambat) <-> AD (Gregorian) conversion core.
