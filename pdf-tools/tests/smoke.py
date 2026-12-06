@@ -122,7 +122,7 @@ def test_stray_links(p):
         f.locator("a.skip").focus(); pg.keyboard.press("Enter"); pg.wait_for_timeout(1500)
         ok = frame_ok(pg)
         extra = "" if ok else " (frame now shows: " + (tool_frame(pg).url[:60] if tool_frame(pg) else "?") + ")"
-        report("skip link ('Skip to main content') does not load the NewsPortal inside the frame", ok, extra)
+        report("skip link ('Skip to main content') does not load the Binjal Hub site inside the frame", ok, extra)
     finally:
         b.close()
     # 2) the six links on the Word to PDF page
