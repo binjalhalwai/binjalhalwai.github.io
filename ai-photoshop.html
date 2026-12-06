@@ -164,7 +164,7 @@ footer{border-top:1px solid var(--ln);padding:14px 20px;font-size:12px;color:var
     <button type="button" class="abtn ghost" id="aiReset">Reset</button>
    </div>
    <div class="amsg" id="aiMsg" role="status" aria-live="polite"></div>
-   <div class="anote">Your image is sent to an online background-removal service to be processed. Do not upload confidential client or company images.</div>
+   <div class="anote">Your photo is processed on your own device with a free AI model and is never uploaded. The first use downloads the model (about 5 MB); your browser then keeps it.</div>
   </div>
   <div class="cc">
    <h3>3. Before and after</h3>
@@ -411,8 +411,7 @@ footer{border-top:1px solid var(--ln);padding:14px 20px;font-size:12px;color:var
 (function () {
 'use strict';
 /* ====== SETTINGS: the only place you may need to edit ====== */
-// Address of YOUR Cloudflare Worker (see cloudflare-worker/README). Replace YOUR-SUBDOMAIN after deploying it.
-var PROXY_URL = 'https://binjal-photo-api.binjal-halwai.workers.dev/api/remove-background';
+// Remove Background now runs inside the browser (ai-lib/u2netp.onnx): no Worker or API key is needed any more.
 var MAX_BYTES = 10 * 1024 * 1024;                      // 10 MB (remove.bg itself allows 22 MB)
 var TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 var TIMEOUT_MS = 60000;
@@ -464,50 +463,77 @@ function choose(f) {
   el.info.appendChild(b); el.info.appendChild(document.createTextNode(' (' + sizeText(f.size) + ')'));
 }
 
-function fail(status, serverMsg) {
-  var m, code = ' (error ' + status + (serverMsg ? ': ' + serverMsg : '') + ')';
-  if (status === 400) m = 'The service could not process this image. Try a different photo.';
-  else if (status === 401) m = 'The background-removal key was rejected by the provider. The site owner must check the API key in the Worker.';
-  else if (status === 402) m = 'The background-removal service has run out of credits.';
-  else if (status === 403) m = 'The service refused the request. Either this website address is not in the Worker allowed list, or the provider rejected the API key.';
-  else if (status === 404) m = 'The Worker address is wrong (page not found). The site owner must check PROXY_URL.';
-  else if (status === 413) m = 'File too large for the service. Please use a smaller image.';
-  else if (status === 415) m = 'Unsupported file type. Please use a JPG, PNG or WebP image.';
-  else if (status === 429) m = 'Too many requests. Please wait a minute and try again.';
-  else if (status === 500) m = 'The Worker is not set up correctly (the secret REMOVE_BG_API_KEY is probably missing).';
-  else if (status >= 500) m = 'The background-removal service is having problems. Please try again later.';
-  else m = 'Something went wrong.';
-  say(m + code + ' You can still use Unblur & Enhance or Passport Photo.', 'err');
+/* ---- Remove background ON THIS DEVICE: free, no upload, no API key, no Worker (U2-Net-P model + onnxruntime-web) ---- */
+var BG_LIB = 'ai-lib/', BG_MODEL = 'u2netp.onnx', BG_WASM = 'ort-wasm-simd-threaded.wasm', BG_MAX_SIDE = 2400, bgSession = null;
+function bgPath(n) { return new URL(BG_LIB + n, document.baseURI).href; }
+function bgTick() { return new Promise(function (r) { setTimeout(r, 0); }); }
+async function bgFetch(name, label) {
+  var res = await fetch(bgPath(name)); if (!res.ok) throw new Error('missing');
+  var total = +res.headers.get('content-length') || 0, reader = res.body && res.body.getReader ? res.body.getReader() : null;
+  if (!reader) return new Uint8Array(await res.arrayBuffer());
+  var chunks = [], got = 0, r;
+  for (;;) {
+    r = await reader.read(); if (r.done) break; chunks.push(r.value); got += r.value.length;
+    say(label + ' ' + (got / 1048576).toFixed(1) + (total ? ' of ' + (total / 1048576).toFixed(1) : '') + ' MB');
+  }
+  var out = new Uint8Array(got), o = 0; chunks.forEach(function (c) { out.set(c, o); o += c.length; }); return out;
+}
+async function bgEngine() {
+  if (bgSession) return bgSession;
+  if (!window.ort) await new Promise(function (ok, bad) { var s = document.createElement('script'); s.src = bgPath('ort.wasm.min.js'); s.onload = ok; s.onerror = function () { bad(new Error('missing')); }; document.head.appendChild(s); });
+  ort.env.wasm.wasmPaths = bgPath(''); ort.env.wasm.numThreads = 1; ort.env.wasm.proxy = true;
+  if (!ort.env.wasm.wasmBinary) ort.env.wasm.wasmBinary = await bgFetch(BG_WASM, 'Downloading the engine:');
+  var model = await bgFetch(BG_MODEL, 'Downloading the background model (first use only):');
+  say('Starting the AI engine...'); await bgTick();
+  bgSession = await ort.InferenceSession.create(model, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  return bgSession;
+}
+async function bgLocal(f) {
+  var bmp;
+  try { bmp = await createImageBitmap(f, { imageOrientation: 'from-image' }); } catch (e) { bmp = await createImageBitmap(f); }
+  var k = Math.min(1, BG_MAX_SIDE / Math.max(bmp.width, bmp.height)), W = Math.max(1, Math.round(bmp.width * k)), H = Math.max(1, Math.round(bmp.height * k));
+  var cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  var g = cv.getContext('2d', { willReadFrequently: true }); g.imageSmoothingQuality = 'high'; g.drawImage(bmp, 0, 0, W, H); if (bmp.close) bmp.close();
+  var sess = await bgEngine();
+  say('Finding the person or object...'); await bgTick();
+  var sm = document.createElement('canvas'); sm.width = 320; sm.height = 320;
+  var sg = sm.getContext('2d', { willReadFrequently: true }); sg.imageSmoothingQuality = 'high'; sg.drawImage(cv, 0, 0, 320, 320);
+  var px = sg.getImageData(0, 0, 320, 320).data, mx = 1e-6, i, c, n = 320 * 320;
+  for (i = 0; i < px.length; i += 4) mx = Math.max(mx, px[i], px[i + 1], px[i + 2]);
+  var inp = new Float32Array(3 * n), mean = [0.485, 0.456, 0.406], sd = [0.229, 0.224, 0.225];
+  for (i = 0; i < n; i++) for (c = 0; c < 3; c++) inp[c * n + i] = (px[i * 4 + c] / mx - mean[c]) / sd[c];
+  var feeds = {}; feeds[sess.inputNames[0]] = new ort.Tensor('float32', inp, [1, 3, 320, 320]);
+  var res = await sess.run(feeds), d = res[sess.outputNames[0]].data, lo = Infinity, hi = -Infinity;
+  for (i = 0; i < n; i++) { if (d[i] < lo) lo = d[i]; if (d[i] > hi) hi = d[i]; }
+  var mk = document.createElement('canvas'); mk.width = 320; mk.height = 320; var mkg = mk.getContext('2d'), md = mkg.createImageData(320, 320);
+  for (i = 0; i < n; i++) md.data[i * 4 + 3] = Math.round((d[i] - lo) / (hi - lo + 1e-8) * 255);
+  mkg.putImageData(md, 0, 0);
+  var big = document.createElement('canvas'); big.width = W; big.height = H;
+  var bg2 = big.getContext('2d', { willReadFrequently: true }); bg2.imageSmoothingQuality = 'high'; bg2.drawImage(mk, 0, 0, W, H);
+  var m = bg2.getImageData(0, 0, W, H).data, img = g.getImageData(0, 0, W, H), a;
+  for (i = 0; i < W * H; i++) { a = (m[i * 4 + 3] / 255 - 0.1) / 0.8; a = a < 0 ? 0 : a > 1 ? 1 : a; img.data[i * 4 + 3] = Math.round(a * a * (3 - 2 * a) * 255); }
+  g.putImageData(img, 0, 0);
+  if (res[sess.outputNames[0]].dispose) res[sess.outputNames[0]].dispose();
+  return await new Promise(function (ok, bad) { cv.toBlob(function (b) { if (b) ok(b); else bad(new Error('png')); }, 'image/png'); });
 }
 
 async function run() {
   if (busy) return;
   var p = problem(file);
   if (p) { say(p, 'err'); return; }
-  if (PROXY_URL.indexOf('YOUR-SUBDOMAIN') >= 0) {
-    say('The background remover is not connected yet. The site owner must set PROXY_URL to the deployed Worker address.', 'err'); return;
-  }
   clearAfter(); say(''); setBusy(true);
-  var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, TIMEOUT_MS);
   try {
-    var fd = new FormData();
-    fd.append('image_file', file, file.name);
-    var res = await fetch(PROXY_URL, { method: 'POST', body: fd, signal: ctl.signal });
-    if (!res.ok) {
-      var detail = '';
-      try { var j = await res.json(); detail = (j && (j.error || j.message)) || ''; } catch (e) { }
-      fail(res.status, detail); return;
-    }
-    var blob = await res.blob();
-    if (!blob || blob.size === 0 || blob.type.indexOf('image/') !== 0) { say('The service returned an unexpected response. Please try again.', 'err'); return; }
+    var blob = await bgLocal(file);
     afterUrl = URL.createObjectURL(blob);
     el.after.src = afterUrl; el.after.hidden = false; el.afterPh.hidden = true; el.dl.disabled = false;
     say('Done. Check the result, then click Download PNG.', 'ok');
   } catch (e) {
-    if (e && e.name === 'AbortError') say('The request took too long and was stopped. Please try again.', 'err');
-    else say('Could not reach the background-removal Worker. Check your internet connection. If it is fine, the site owner should open the Worker address in a browser (it should show status ok) and check that https://binjalhalwai.github.io is in ALLOWED_ORIGINS.', 'err');
+    if (e && e.message === 'missing') say('The background-removal files were not found on this website. Upload the ai-lib folder (it must contain u2netp.onnx) next to this page.', 'err');
+    else if (location.protocol === 'file:') say('Please open the website (or run the NEPSE News Hub) instead of opening the file directly: browsers block the AI engine for files on your computer.', 'err');
+    else say('Could not remove the background on this device. Try a smaller photo or another browser. You can still use Unblur & Enhance or Passport Photo.', 'err');
+    if (window.console) console.error(e);
   } finally {
-    clearTimeout(timer); setBusy(false);
+    setBusy(false);
   }
 }
 
