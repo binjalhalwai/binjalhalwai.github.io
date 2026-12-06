@@ -22,6 +22,12 @@
     try { t = localStorage.getItem('aiph_theme') || 'light'; } catch (e) {}
     document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
   })();
+  /* When this page is shown inside the dashboard's WORK TOOLS tab, drop the duplicate site header/footer. */
+  try { if (window.self !== window.top) document.documentElement.classList.add('embed'); } catch (e) { document.documentElement.classList.add('embed'); }
+  /* Keep the theme in step when it is changed on the dashboard (same origin, same storage key). */
+  window.addEventListener('storage', function (e) {
+    if (e.key === 'aiph_theme') document.documentElement.setAttribute('data-theme', e.newValue === 'dark' ? 'dark' : 'light');
+  });
 </script>
 <link rel="stylesheet" href="css/tools.css">
 <link rel="stylesheet" href="css/phase2.css">
