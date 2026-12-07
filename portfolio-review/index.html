@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portfolio Review — Binjal Hub</title>
+<meta name="description" content="Review your MeroShare portfolio with WACC, pending bonus and right shares. Runs entirely in your browser; nothing is uploaded.">
+<link rel="canonical" href="https://binjalhalwai.github.io/portfolio-review/">
+<meta name="robots" content="index,follow">
+<meta name="theme-color" content="#14170b">
+<script>
+  (function () {
+    var t = 'light';
+    try { t = localStorage.getItem('aiph_theme') || 'light'; } catch (e) {}
+    document.documentElement.setAttribute('data-theme', t === 'dark' ? 'dark' : 'light');
+  })();
+</script>
+<link rel="stylesheet" href="../tools/css/tools.css">
+<link rel="stylesheet" href="portfolio-review.css">
+</head>
+<body>
+<a class="sr" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="brand" href="../" title="Back to Binjal Hub">
+    <span class="logo mono" aria-hidden="true">BH</span>
+    <span>
+      <b>BINJAL <span>HUB</span></b>
+      <small>Portfolio Review — MeroShare + WACC</small>
+    </span>
+  </a>
+  <span class="sp"></span>
+  <div class="act">
+    <a class="btn gh sm" href="../">← Back to site</a>
+    <a class="btn gh sm" href="../tools/">Work Tools</a>
+    <button type="button" class="btn gh sm" id="themeBtn" aria-pressed="false" title="Switch light / dark theme">◐ Theme</button>
+  </div>
+</header>
+
+<main id="main">
+  <div id="app" aria-live="polite"></div>
+  <div id="toast" aria-live="polite" style="position:fixed;bottom:16px;right:16px;display:flex;flex-direction:column;gap:6px;z-index:50"></div>
+</main>
+
+<footer>
+  <div class="in">
+    <span>Files are processed on this device only. Nothing is uploaded, nothing is stored.</span>
+    <span class="sp"></span>
+    <a href="../">Binjal Hub</a>
+    <a href="../tools/">Work Tools</a>
+  </div>
+</footer>
+
+<script type="module" src="portfolio-review.js"></script>
+</body>
+</html>
