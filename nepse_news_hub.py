@@ -2031,7 +2031,7 @@ window.NNH_DATA={find:find,g:g,fmt:fmt,esc:esc,date:D.date,go:v=>go(v)};
 
 /* ---------- tabs ---------- */
 const nav=document.createElement('nav');nav.className='vtabs';nav.setAttribute('aria-label','Sections');
-nav.innerHTML='<button class="on" data-v="n">MARKET NEWS<em>LATEST</em></button><button data-v="scr">STOCK SCREENER</button><button data-v="calc">FINANCIAL TOOLS</button><button data-v="aiph">AI STUDIO</button><button data-v="wt" title="Free browser tools: text, PDF, images, spreadsheets, finance, SEO">WORK TOOLS</button>';
+nav.innerHTML='<button class="on" data-v="n">MARKET NEWS<em>LATEST</em></button><button data-v="scr">STOCK SCREENER</button><button data-v="calc">FINANCIAL TOOLS</button><button data-v="aiph">AI STUDIO</button><button data-v="wt" title="Free browser tools: text, PDF, images, spreadsheets, finance, SEO">WORK TOOLS</button><a class="vtablink" href="portfolio-review/" title="Review your MeroShare portfolio with WACC and screener signals">PORTFOLIO REVIEW</a>';
 const sub=document.createElement('nav');sub.className='vtabs sub';sub.setAttribute('aria-label','Stock screener tools');sub.hidden=true;
 sub.innerHTML=[['v-mkt','MARKET'],['v-s','SCREENER'],['v-map','HEATMAP'],['v-sig','SIGNALS'],['v-val','VALUATION'],['v-qua','QUALITY'],['v-div','DIVIDENDS'],['v-cmp','COMPARE'],['v-360','STOCK 360'],['v-bnk','BANKING'],['v-hyd','HYDROPOWER'],['v-wch','WATCHLIST']]
  .map(a=>`<button data-v="${a[0]}">${a[1]}</button>`).join('');
@@ -7522,7 +7522,7 @@ def cmd_publish(args):
     site = "https://binjalhalwai.github.io"
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {site}/sitemap.xml\n", encoding="utf-8")
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    sm = "".join(f"<url><loc>{site}{u}</loc><lastmod>{stamp}</lastmod></url>" for u in ("/", "/ai-photoshop.html", "/pdf-editor/", "/tools/"))
+    sm = "".join(f"<url><loc>{site}{u}</loc><lastmod>{stamp}</lastmod></url>" for u in ("/", "/ai-photoshop.html", "/pdf-editor/", "/tools/", "/portfolio-review/"))
     (out / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                                      + sm + "</urlset>\n", encoding="utf-8")
     og = here / "og-image.png"                                  # social-share preview image (1200x630), optional
@@ -7541,6 +7541,8 @@ def cmd_publish(args):
         "ai-lib": (("realesr-general-x4v3.onnx", "ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"), ()),
         "pdf-editor": (("index.html", "js/main.js", "css/editor.css"), ("tests", "node_modules", "build-standalone.mjs", "README.md", "PDF-Editor-Local.html")),
         "tools": (("index.html", "css/tools.css", "css/phase2.css", "css/phase3.css", "js/app.js", "js/shared.js", "js/shared3.js"), ("README.md",)),
+        "portfolio-review": (("index.html", "portfolio-review.js", "portfolio-review.css", "calc.js", "parser.js",
+                              "signals.js", "market-signals.js", "market-data.js"), ()),
     }
     for name, (required, skip) in folders.items():
         src = here / name
@@ -7553,6 +7555,12 @@ def cmd_publish(args):
             print(f"WARNING: {name}/ is incomplete, missing: {', '.join(missing)}")
         shutil.copytree(src, out / name, dirs_exist_ok=True, ignore=shutil.ignore_patterns(*skip) if skip else None)
         print(f"Copied {name}/ to {out}")
+    scr = here / "screener_public.json"                         # Portfolio Review reads this file from the site root
+    if scr.is_file():
+        shutil.copyfile(scr, out / "screener_public.json")
+        print(f"Copied {scr.name} to {out}")
+    else:
+        print("WARNING: screener_public.json not found next to nepse_news_hub.py (Portfolio Review will have no market data).")
     print(f"Public site written to: {out / 'index.html'}  ({len(html_doc) // 1024} KB)")
     print("Next: the GitHub workflow deploys public_site/ automatically; by hand, upload the CONTENT of public_site/ to GitHub Pages.")
 
