@@ -2031,7 +2031,7 @@ window.NNH_DATA={find:find,g:g,fmt:fmt,esc:esc,date:D.date,go:v=>go(v)};
 
 /* ---------- tabs ---------- */
 const nav=document.createElement('nav');nav.className='vtabs';nav.setAttribute('aria-label','Sections');
-nav.innerHTML='<button class="on" data-v="n">MARKET NEWS<em>LATEST</em></button><button data-v="scr">STOCK SCREENER</button><button data-v="calc">FINANCIAL TOOLS</button><button data-v="aiph">AI STUDIO</button><button data-v="wt" title="Free browser tools: text, PDF, images, spreadsheets, finance, SEO">WORK TOOLS</button><a class="vtablink" href="portfolio-review/" title="Review your MeroShare portfolio with WACC and screener signals">PORTFOLIO REVIEW</a>';
+nav.innerHTML='<button class="on" data-v="n">MARKET NEWS<em>LATEST</em></button><button data-v="scr">STOCK SCREENER</button><button data-v="calc">FINANCIAL TOOLS</button><button data-v="aiph">AI STUDIO</button><button data-v="wt" title="Free browser tools: text, PDF, images, spreadsheets, finance, SEO">WORK TOOLS</button><button data-v="pr" title="Review your MeroShare portfolio with WACC and screener signals">PORTFOLIO REVIEW</button>';
 const sub=document.createElement('nav');sub.className='vtabs sub';sub.setAttribute('aria-label','Stock screener tools');sub.hidden=true;
 sub.innerHTML=[['v-mkt','MARKET'],['v-s','SCREENER'],['v-map','HEATMAP'],['v-sig','SIGNALS'],['v-val','VALUATION'],['v-qua','QUALITY'],['v-div','DIVIDENDS'],['v-cmp','COMPARE'],['v-360','STOCK 360'],['v-bnk','BANKING'],['v-hyd','HYDROPOWER'],['v-wch','WATCHLIST']]
  .map(a=>`<button data-v="${a[0]}">${a[1]}</button>`).join('');
@@ -2050,24 +2050,24 @@ nav.setAttribute('role','tablist');sub.setAttribute('role','tablist');
 });
 let curV='n',lastSub='v-mkt';
 function go(v){
-  const calc=(v==='calc'),aip=(v==='aiph'),wt=(v==='wt');
+  const calc=(v==='calc'),aip=(v==='aiph'),pr=(v==='pr'),wt=(v==='wt'||pr);
   if(v==='scr')v=lastSub;                       // STOCK SCREENER tab -> reopen the last tool used
   if(v!=='n'&&!calc&&!aip&&!wt&&!sub.querySelector(`[data-v="${v}"]`))return;
   const news=(v==='n');
   if(!news&&!calc&&!aip&&!wt)lastSub=v;
-  nav.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===(news?'n':calc?'calc':aip?'aiph':wt?'wt':'scr')));
+  nav.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===(news?'n':calc?'calc':aip?'aiph':wt?(pr?'pr':'wt'):'scr')));
   sub.hidden=news||calc||aip||wt;
   sub.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x.dataset.v===v));
   const cn=document.getElementById('calc-nav');if(cn)cn.hidden=!calc;
   ['.stats','.lay'].forEach(q=>{const el=document.querySelector(q);if(el)el.style.display=news?'':'none'});
   const sec=document.getElementById('scr');if(sec)sec.hidden=news||calc||aip||wt;
   const ap=document.getElementById('aiph');if(ap)ap.hidden=!aip;
-  const wte=document.getElementById('wt');if(wte){wte.hidden=!wt;const wf=document.getElementById('wtFrame');if(wt&&wf&&!wf.getAttribute('src'))wf.setAttribute('src','tools/?embed=1')}
+  const wte=document.getElementById('wt');if(wte){wte.hidden=!wt;const wf=document.getElementById('wtFrame');if(wt&&wf){const want=pr?'portfolio-review/?embed=1':'tools/?embed=1';if(wf.getAttribute('src')!==want)wf.setAttribute('src',want);wf.title=pr?'Portfolio Review: MeroShare + WACC dashboard':'Work Tools: free browser tools';const wo=document.getElementById('wtOpen');if(wo){wo.href=pr?'portfolio-review/':'tools/';wo.textContent=pr?'Open Portfolio Review in its own tab':'Open Work Tools in its own tab'}}}
   const cs=document.getElementById('calc');if(cs)cs.hidden=!calc;
   curV=v;
   if(calc){if(window.NNH_CALC)window.NNH_CALC.show()}
   else{try{if(/^#calc/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}catch(e){}}
-  try{if(wt){if(location.hash!=='#worktools')history.replaceState(null,'',location.pathname+location.search+'#worktools')}else if(/^#worktools/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}catch(e){}
+  try{if(wt){const hv=pr?'#portfolio':'#worktools';if(location.hash!==hv)history.replaceState(null,'',location.pathname+location.search+hv)}else if(/^#(worktools|portfolio)/.test(location.hash))history.replaceState(null,'',location.pathname+location.search)}catch(e){}
   if(!news&&!calc&&!aip&&!wt){document.querySelectorAll('#scr .subv').forEach(el=>{el.hidden=(el.id!==v)});renderView()}
   window.scrollTo(0,0);
   if(wt)wtFit(true);
@@ -2081,7 +2081,7 @@ function wtFit(scroll){
 }
 window.addEventListener('resize',()=>wtFit(false));
 nav.onclick=sub.onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
-window.addEventListener('load',()=>{if(/^#worktools/.test(location.hash))go('wt')});
+window.addEventListener('load',()=>{if(/^#worktools/.test(location.hash))go('wt');else if(/^#portfolio/.test(location.hash))go('pr')});
 
 /* ---------- MARKET ---------- */
 function r_mkt(){
@@ -2552,7 +2552,7 @@ CALCULATORS_BLOCK = r'''<style>
 #wt .wtnote{margin:8px 2px 0;font-size:12px;color:var(--mu)}
 @media(max-width:600px){#wt{padding:8px 6px 18px}#wt iframe{height:calc(100vh - 120px);height:calc(100dvh - 120px);min-height:480px}}
 </style>
-<section id="wt" hidden aria-label="Work Tools"><iframe id="wtFrame" title="Work Tools: free browser tools" allow="clipboard-read; clipboard-write" referrerpolicy="same-origin"></iframe><p class="wtnote">Tools run inside this page. <a href="tools/" target="_blank" rel="noopener">Open Work Tools in its own tab</a> if you prefer a full page.</p></section>
+<section id="wt" hidden aria-label="Work Tools"><iframe id="wtFrame" title="Work Tools: free browser tools" allow="clipboard-read; clipboard-write" referrerpolicy="same-origin"></iframe><p class="wtnote">Tools run inside this page. <a id="wtOpen" href="tools/" target="_blank" rel="noopener">Open Work Tools in its own tab</a> if you prefer a full page.</p></section>
 <script>
 /*
  * bs_core.js - BS (Bikram Sambat) <-> AD (Gregorian) conversion core.
