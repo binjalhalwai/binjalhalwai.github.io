@@ -9,6 +9,10 @@
 <meta name="robots" content="index,follow">
 <meta name="theme-color" content="#14170b">
 <script>
+  /* Shown inside the Binjal Hub home page (iframe): hide this page's own header/footer */
+  if (/[?&]embed=1/.test(location.search)) document.documentElement.classList.add('embed');
+</script>
+<script>
   (function () {
     var t = 'light';
     try { t = localStorage.getItem('aiph_theme') || 'light'; } catch (e) {}
