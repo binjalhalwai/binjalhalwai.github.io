@@ -65,7 +65,7 @@ function buildRobots(pane) {
 
 function buildSitemap(pane) {
   const note = msg();
-  const base = h('input', { type: 'url', value: 'https://binjalhalwai.github.io/', 'aria-label': 'Site root' });
+  const base = h('input', { type: 'url', value: 'https://binjalhalwai.com.np/', 'aria-label': 'Site root' });
   const paths = area('/', 6);
   paths.value = '/\n/tools/\n/pdf-editor/\n/ai-photoshop.html';
   const changefreq = h('select', { 'aria-label': 'Change frequency' },
@@ -139,7 +139,7 @@ function buildMeta(pane) {
     '<meta name="description" content="Nepal stock market news, a screener, financial calculators and 70+ free browser tools.">\n' +
     '<meta property="og:title" content="Binjal Hub">\n' +
     '<meta property="og:description" content="NEPSE news, calculators and free tools.">\n' +
-    '<link rel="canonical" href="https://binjalhalwai.github.io/">';
+    '<link rel="canonical" href="https://binjalhalwai.com.np/">';
   const out = h('div');
 
   const check = () => {

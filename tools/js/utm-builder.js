@@ -8,7 +8,7 @@ const msg = () => h('p', { class: 'msg', hidden: true });
 
 export function render(root) {
   const note = msg();
-  const base = h('input', { type: 'text', placeholder: 'https://binjalhalwai.github.io/page' });
+  const base = h('input', { type: 'text', placeholder: 'https://binjalhalwai.com.np/page' });
   const fields = {
     utm_source: h('input', { type: 'text', placeholder: 'facebook' }),
     utm_medium: h('input', { type: 'text', placeholder: 'social' }),

@@ -7519,10 +7519,10 @@ def cmd_publish(args):
     out.mkdir(exist_ok=True)
     (out / "index.html").write_text(html_doc, encoding="utf-8")
     (out / ".nojekyll").write_text("", encoding="utf-8")        # GitHub Pages: serve the files as they are (no Jekyll build)
-    site = "https://binjalhalwai.github.io"
+    site = "https://binjalhalwai.com.np"
     (out / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {site}/sitemap.xml\n", encoding="utf-8")
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    sm = "".join(f"<url><loc>{site}{u}</loc><lastmod>{stamp}</lastmod></url>" for u in ("/", "/ai-photoshop.html", "/pdf-editor/", "/tools/", "/portfolio-review/"))
+    sm = "".join(f"<url><loc>{site}{u}</loc><lastmod>{stamp}</lastmod></url>" for u in ("/", "/ai-photoshop.html", "/pdf-editor/", "/tools/", "/portfolio-review/", "/about/"))
     (out / "sitemap.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
                                      + sm + "</urlset>\n", encoding="utf-8")
     og = here / "og-image.png"                                  # social-share preview image (1200x630), optional
@@ -7538,6 +7538,7 @@ def cmd_publish(args):
         print("WARNING: ai-photoshop.html not found next to nepse_news_hub.py (the standalone AI Photoshop page was not published).")
     # site folders: name -> (required files, names that are not published: development files only)
     folders = {
+        "about": (("index.html",), ()),
         "ai-lib": (("realesr-general-x4v3.onnx", "ort.wasm.min.js", "ort-wasm-simd-threaded.mjs", "ort-wasm-simd-threaded.wasm"), ()),
         "pdf-editor": (("index.html", "js/main.js", "css/editor.css"), ("tests", "node_modules", "build-standalone.mjs", "README.md", "PDF-Editor-Local.html")),
         "tools": (("index.html", "css/tools.css", "css/phase2.css", "css/phase3.css", "js/app.js", "js/shared.js", "js/shared3.js"), ("README.md",)),
@@ -7723,26 +7724,26 @@ def main(argv=None):
 # --------------------------------------------------------------------------------------
 DASHBOARD_HTML = r"""<!doctype html>
 <html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Binjal Hub — Nepal Stock Market News (NEPSE)</title>
-<meta name="description" content="Nepal stock market news aggregator — NEPSE, SEBON, IPO, dividend, banking and financial news from top Nepali publishers in one place.">
-<link rel="canonical" href="https://binjalhalwai.github.io/">
+<title>Binjal Hub by Binjal Halwai | Nepal Share Market News</title>
+<meta name="description" content="Share market news Nepal in one place: NEPSE, IPO, dividend and SEBON headlines, stock screener and free tools. Binjal Hub, a website by Binjal Halwai.">
+<link rel="canonical" href="https://binjalhalwai.com.np/">
 <meta property="og:type" content="website">
-<meta property="og:url" content="https://binjalhalwai.github.io/">
+<meta property="og:url" content="https://binjalhalwai.com.np/">
 <meta property="og:title" content="Binjal Hub — Nepal Stock Market News (NEPSE)">
 <meta property="og:description" content="Nepal stock market news aggregator — NEPSE, SEBON, IPO, dividend, banking and financial news from top Nepali publishers in one place.">
 <meta property="og:site_name" content="Binjal Hub">
-<meta property="og:image" content="https://binjalhalwai.github.io/og-image.png">
+<meta property="og:image" content="https://binjalhalwai.com.np/og-image.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="Binjal Hub: NEPSE news, screener and financial tools">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://binjalhalwai.github.io/og-image.png">
+<meta name="twitter:image" content="https://binjalhalwai.com.np/og-image.png">
 <meta name="twitter:title" content="Binjal Hub — Nepal Stock Market News (NEPSE)">
 <meta name="twitter:description" content="Nepal stock market news aggregator — NEPSE, SEBON, IPO, dividend, banking and financial news from top Nepali publishers.">
 <meta name="robots" content="index,follow">
 <meta name="theme-color" content="#14170b">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%2314170b'/%3E%3Cpath d='M10 44l14-14 10 8 20-22' fill='none' stroke='%23b8c97c' stroke-width='6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
-<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Binjal Hub","url":"https://binjalhalwai.github.io/","inLanguage":["en","ne"],"description":"Nepal stock market news aggregator with a NEPSE stock screener and financial calculators."}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@type":"WebSite","name":"Binjal Hub","alternateName":["BinjalHub","Binjal Halwai"],"author":{"@type":"Person","name":"Binjal Halwai"},"url":"https://binjalhalwai.com.np/","inLanguage":["en","ne"],"description":"Nepal stock market news aggregator with a NEPSE stock screener and financial calculators."}</script>
 <style>
 :root{--bg:#14170b;--p:#1f2412;--p2:#232914;--ln:rgba(238,241,220,.12);--tx:#ffffff;--mu:#dfe5c8;--ac:#a3b565;--ach:#b8c97c;--ac2:#b8c97c;--lk:#b8c97c;--hi:#ff7a5c;--md:#38bdf8;--lo:#838b68;--ok:#4ade80;--wa:#f5c542;--bad:#fb7185;--ch:#2a3116;--gA:#b8c97c;--gB:#a3b565;--onac:#14170b;--hd1:#1a1e0f;--hd2:#1a1e0f;--hdtx:#ffffff;--hdmu:#dfe5c8;--hdln:rgba(238,241,220,.28);--hdbg:rgba(238,241,220,.06);--s2:#4ade80;--s3:#b8c97c;--s4:#8b9470;--s5:#fb7185;--s6:#a3b565;--s7:#7fb59a}
 [data-theme=light]{--bg:#f7f8ee;--p:#ffffff;--p2:#fafbf2;--ln:rgba(77,91,42,.18);--tx:#000000;--mu:#3d4526;--ac:#4d5b2a;--ach:#3d4922;--ac2:#65772f;--lk:#65772f;--hi:#d9381e;--md:#0369a1;--lo:#8b9470;--wa:#8a5a00;--ok:#16a34a;--bad:#e11d48;--ch:#e7ebd2;--gA:#65772f;--gB:#4d5b2a;--onac:#ffffff;--hd1:#f1f3e0;--hd2:#f1f3e0;--hdtx:#000000;--hdmu:#3d4526;--hdln:rgba(77,91,42,.35);--hdbg:#ffffff;--s2:#16a34a;--s3:#65772f;--s4:#a3b565;--s5:#e11d48;--s6:#8b9470;--s7:#4d8f6b}
@@ -7843,7 +7844,7 @@ body{background:radial-gradient(1200px 420px at 85% -120px,color-mix(in srgb,var
 <a href="#maincontent" class="sr-only" style="position:absolute;top:4px;left:4px;z-index:100;background:var(--ac);color:var(--onac);padding:6px 12px;border-radius:4px;text-decoration:none">Skip to main content</a>
 <div id="snap" class="snap" hidden></div>
 <header class="top" role="banner">
- <div class="brand"><span class="logo mono" aria-hidden="true">BH</span><div><b>BINJAL <span>HUB</span></b><small>NEPSE News Hub — Nepal Stock Market News, All in One Place</small></div></div>
+ <div class="brand"><span class="logo mono" aria-hidden="true">BH</span><div><h1 style="margin:0;font:inherit"><b>BINJAL <span>HUB</span></b></h1><small>NEPSE News Hub — Nepal Stock Market News, All in One Place</small></div></div>
  <div class="search" role="search"><input id="q" type="search" placeholder="Search headlines, companies, keywords…  ( / )  e.g. NABIL, dividend, हकप्रद" aria-label="Search news headlines, companies and keywords"></div>
  <div class="hr">
   <div class="clk"><span id="clock" class="mono" aria-live="off"></span><small>Nepal Standard Time (UTC+05:45)</small></div>
@@ -7882,6 +7883,7 @@ body{background:radial-gradient(1200px 420px at 85% -120px,color-mix(in srgb,var
 <dialog id="dlg"><form method="dialog" id="dlgF"></form></dialog>
 <div id="toast" aria-live="polite"></div>
 <footer id="disc" class="disc" hidden role="contentinfo"></footer>
+<p style="text-align:center;padding:16px"><a href="/about/">About Binjal Hub by Binjal Halwai: share market news in one place</a></p>
 <script>/*__SNAPSHOT__*/</script>
 <script>
 (function(){'use strict';
