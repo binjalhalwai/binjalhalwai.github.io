@@ -2,7 +2,7 @@
    No portfolio data is persisted: no localStorage/sessionStorage/IndexedDB/cookies/URL params.
    The only stored preference is the site-wide theme key (aiph_theme). */
 
-import { h, dropzone, downloadText } from '../tools/js/core.js';
+import { h, dropzone, downloadText, downloadBlob, ensureScript } from '../tools/js/core.js';
 import { parseCsv, detectColumns, isRequiredDetected, cleanNumber, normalizeScrip, rowsToObjects, filterFooterRows } from './parser.js';
 import {
   applyScrip, computePortfolio, healthScore, DEFAULT_HEALTH_WEIGHTS, DEFAULT_FEES,
@@ -18,6 +18,10 @@ import {
   SIGNAL_RULES, SIGNAL_META, SIGNAL_DISCLAIMER,
 } from './signals.js';
 import { RULES, TREND_RULE_ROWS } from './market-signals.js';
+import {
+  insightLines, attentionEntries, lossBuckets, sectorExposure, valuationStats,
+  trendCounts, rsiZones, compareSnapshots, buildReportModel,
+} from './report-model.js';
 
 const THEME_KEY = 'aiph_theme';
 const TABS = [
@@ -535,6 +539,7 @@ function renderTopbar(result, health) {
     h('div', {},
       h('h1', {}, 'Portfolio Review'),
       h('p', { class: 'pr-sub' }, 'MeroShare + WACC. Informational only, not investment advice.'),
+      reportButton('btn pr-pdfbtn'),
     ),
     h('div', { class: 'pr-topstats' },
       h('div', { class: 'pr-tops' }, h('small', {}, 'VALUE'), h('b', {}, CM(result.totalCurrentValue))),
@@ -947,8 +952,7 @@ function trendBoard(items) {
 }
 
 function trendStrip(items) {
-  const counts = { Uptrend: 0, Mixed: 0, Downtrend: 0, none: 0 };
-  items.forEach((i) => { const t = i.market && i.market.trend; counts[t || 'none']++; });
+  const counts = trendCounts(items);
   return h('div', { class: 'trend-strip' },
     h('span', { class: 'ok' }, '▲ Uptrend ' + counts.Uptrend),
     h('span', { class: 'mu' }, '▬ Mixed ' + counts.Mixed),
@@ -958,22 +962,13 @@ function trendStrip(items) {
 
 /* ---------- attention ---------- */
 function attentionList(items, result) {
-  const out = [];
-  const add = (item, text, tone) => out.push({ item, text, tone });
-  items.filter((i) => sigOf(i) === 'SELL').forEach((i) => add(i, 'SELL signal — ' + (i.signal.score) + ' score. ' + (i.signal.reasons[0] ? i.signal.reasons[0].text : ''), 'bad'));
-  items.filter((i) => sigOf(i) === 'PAUSED').forEach((i) => add(i, 'Signal paused: screener data is older than ' + state.signalSettings.staleDays + ' trading days.', 'wa'));
-  items.filter((i) => Number.isFinite(i.row.plPct) && i.row.plPct <= state.signalSettings.bigLoss && i.market && i.market.trend === 'Downtrend')
-    .forEach((i) => add(i, 'Down ' + Math.abs(i.row.plPct).toFixed(1) + '% and in a downtrend — loss-making and weakening.', 'bad'));
-  items.filter((i) => i.row.pendingRight > 0).forEach((i) => add(i, i.row.pendingRight + ' right unit(s) pending — cash needed to subscribe.', 'wa'));
-  items.filter((i) => !i.market).forEach((i) => add(i, 'No screener match for this symbol — signals rely on position data only.', 'mu'));
-  items.filter((i) => i.row.waccMissing).slice(0, 5).forEach((i) => add(i, 'WACC is missing, so P&L and position evidence are excluded.', 'wa'));
-  items.filter((i) => i.market && i.market.flags && i.market.flags.includes('LOSS')).forEach((i) => add(i, 'Latest reported net profit is negative (screener flag LOSS).', 'wa'));
+  const out = attentionEntries(items, state.signalSettings);
   if (!out.length) return h('p', { class: 'pr-hint' }, 'Nothing needs attention under the current rules.');
   return h('ul', { class: 'attention' }, out.slice(0, 12).map((a) => h('li', { class: 'att-' + a.tone },
     h('span', {}, a.text),
     h('button', {
-      type: 'button', class: 'pr-link', onclick: () => { state.tab = 'holdings'; state.search = a.item.row.scrip; state.detailScrip = a.item.row.scrip; render(); },
-    }, 'Open ' + a.item.row.scrip))));
+      type: 'button', class: 'pr-link', onclick: () => { state.tab = 'holdings'; state.search = a.scrip; state.detailScrip = a.scrip; render(); },
+    }, 'Open ' + a.scrip))));
 }
 
 /* ---------- signal summary panel ---------- */
@@ -1157,15 +1152,9 @@ function renderFundamentals(result) {
     return wrap;
   }
   const cov = coverage(result.rows.map((r) => r.scrip));
-  const weighted = (key) => {
-    let sum = 0, w = 0;
-    items.forEach((i) => {
-      const v = i.market ? i.market[key] : NaN;
-      if (Number.isFinite(v) && i.row.currentValue > 0) { sum += v * i.row.currentValue; w += i.row.currentValue; }
-    });
-    return w > 0 ? sum / w : NaN;
-  };
-  const divIncome = items.reduce((s, i) => s + (i.market && Number.isFinite(i.market.dividendYield) && Number.isFinite(i.row.currentValue) ? i.row.currentValue * i.market.dividendYield / 100 : 0), 0);
+  const vstats = valuationStats(result.rows, getMarketData);
+  const weighted = (key) => ({ peAnnual: vstats.pe, pb: vstats.pb, roeAnnual: vstats.roe })[key];
+  const divIncome = vstats.divIncome;
   const cost = result.totalCost || 0;
   wrap.append(panel('Valuation and income (weighted by your portfolio value)',
     h('div', { class: 'pr-stats pr-stats4' },
@@ -1241,8 +1230,7 @@ function renderTechnicals(result) {
   wrap.append(panel('Trend and momentum board (largest 30 by value)', trendStrip(items), trendBoard(byValue.slice(0, 30)),
     h('p', { class: 'pr-hint' }, 'Same rule as the Stock Screener: Uptrend = LTP > SMA20 > SMA50, Downtrend = LTP < SMA20 < SMA50, otherwise Mixed. Percent is distance from the 20-day average.')));
 
-  const zones = { Oversold: 0, Neutral: 0, Overbought: 0, 'n/a': 0 };
-  items.forEach((i) => { zones[i.market && i.market.rsiZone ? i.market.rsiZone : 'n/a']++; });
+  const zones = rsiZones(items);
   wrap.append(panel('RSI distribution',
     h('div', { class: 'pr-stats pr-stats4' },
       stat('Oversold (<30)', String(zones.Oversold), 'potential snap-back zone'),
@@ -1289,7 +1277,8 @@ function renderReport(result, health) {
   const info = marketInfo();
   wrap.append(panel('Portfolio report',
     h('div', { class: 'pr-row' },
-      h('button', { type: 'button', class: 'btn', onclick: () => window.print() }, 'Print / Save as PDF'),
+      reportButton('btn'),
+      h('button', { type: 'button', class: 'btn gh', onclick: () => window.print() }, 'Print / Save as PDF'),
       h('button', { type: 'button', class: 'btn gh', onclick: exportData }, 'Download CSV'),
       h('button', { type: 'button', class: 'btn gh', onclick: () => { state.mask = !state.mask; render(); } }, state.mask ? 'Show amounts' : 'Mask amounts'),
     ),
@@ -1951,15 +1940,9 @@ function renderRisk(result) {
     ),
   ));
 
-  const buckets = [
-    { label: '0 to −10%', lo: -10, hi: 0 },
-    { label: '−10% to −20%', lo: -20, hi: -10 },
-    { label: 'Below −20%', lo: -Infinity, hi: -20 },
-  ];
   const bp = panel('Loss-depth buckets');
-  buckets.forEach((b) => {
-    const rows = result.rows.filter((r) => Number.isFinite(r.plPct) && r.plPct >= b.lo && r.plPct < b.hi);
-    const cost = rows.reduce((s, r) => s + (r.adjustedCost || 0), 0);
+  lossBuckets(result).forEach((b) => {
+    const { rows, cost } = b;
     bp.append(h('div', { class: 'pr-bucket' },
       h('b', {}, b.label), h('span', {}, rows.length + ' scrips'), h('em', {}, M(cost)),
       h('div', { class: 'pr-chips' }, rows.map((r) => h('span', { class: 'chip' }, r.scrip))),
@@ -2014,27 +1997,8 @@ function renderRisk(result) {
 /* ---------- Insights ---------- */
 function renderInsights(result) {
   const wrap = h('div', { class: 'pr-tabpane' });
-  const items = [];
-  const add = (node) => items.push(node);
-
-  result.rows.filter((r) => r.weight > state.thresholds.concentration).forEach((r) => add(
-    h('li', {}, h('b', {}, scripLink(r.scrip)), ' is ' + fmtIN(r.weight, 1) + '% of your portfolio, above your ' + state.thresholds.concentration + '% threshold.')));
-
-  if (result.lossCount) add(h('li', {}, result.lossCount + ' of ' + result.scripCount + ' scrips are below WACC (' + P(result.pctCostInLoss, 1, false) + ' of cost).'));
-  if (result.profitCount) add(h('li', {}, result.profitCount + ' of ' + result.scripCount + ' scrips are above WACC.'));
-
-  const pending = result.rows.filter((r) => r.pendingBonus > 0 || r.pendingRight > 0);
-  if (pending.length) add(h('li', {}, 'Pending units on ' + pending.length + ' scrip(s) need ' + M(pending.reduce((s, r) => s + r.cashNeeded, 0)) + ' cash for rights.'));
-
-  if (result.missingWacc.length) add(h('li', {}, result.missingWacc.length + ' scrip(s) have no WACC, so their cost and P&L are excluded: ' + result.missingWacc.map((r) => r.scrip).join(', ') + '.'));
-  if (result.ltpMissing.length) add(h('li', {}, result.ltpMissing.length + ' scrip(s) have no usable price.'));
-  if (result.prevCloseFlagged.length) add(h('li', {}, result.prevCloseFlagged.length + ' previous-close value(s) look implausible and are left out of day change.'));
-
-  const deep = result.rows.filter((r) => Number.isFinite(r.plPct) && r.plPct < -state.thresholds.loss);
-  if (deep.length) add(h('li', {}, deep.length + ' scrip(s) are down more than ' + state.thresholds.loss + '%: ' + deep.map((r) => r.scrip).join(', ') + '.'));
-
-  if (result.effectiveHoldings) add(h('li', {}, 'Your effective number of holdings is ' + result.effectiveHoldings.toFixed(2) + ' (top holding ' + fmtIN(result.top1, 1) + '%, top 5 ' + fmtIN(result.top5, 1) + '%).'));
-  if (result.reconciliation) add(h('li', { class: 'ok' }, 'Reconciliation passed: the sum of scrip values equals the portfolio value.'));
+  const items = insightLines(result, state.thresholds, M).map((l) => h('li', l.ok ? { class: 'ok' } : {},
+    ...(l.scrip ? [h('b', {}, scripLink(l.scrip)), l.text] : [l.text])));
 
   wrap.append(panel('Insights', items.length ? h('ul', { class: 'pr-insights' }, items.map((n) => n)) : h('p', { class: 'pr-hint' }, 'No rule-based insights yet.'),
     h('p', { class: 'pr-hint' }, 'Thresholds are editable in the left panel. These are factual rules about your uploaded file, not advice.'),
@@ -2043,12 +2007,7 @@ function renderInsights(result) {
   // sector tagging / exposure
   const market = hasMarketData();
   if (market) {
-    const sectors = new Map();
-    result.rows.forEach((r) => {
-      const s = getSectorTag(r.scrip) || getMarketData(r.scrip)?.sector || 'Untagged';
-      sectors.set(s, (sectors.get(s) || 0) + (Number.isFinite(r.currentValue) ? r.currentValue : 0));
-    });
-    wrap.append(panel('Sector exposure', donut([...sectors.entries()].map(([label, value]) => ({ label, value })), 'Sector exposure')));
+    wrap.append(panel('Sector exposure', donut(sectorExposure(result.rows, getSectorTag, getMarketData), 'Sector exposure')));
   }
   return wrap;
 }
@@ -2063,19 +2022,7 @@ function renderCompare(result) {
     ));
     return wrap;
   }
-  const prevBy = new Map(state.snapshot.map((r) => [r.scrip, r]));
-  const nowBy = new Map(state.holdings.map((r) => [r.scrip, r]));
-  const all = [...new Set([...prevBy.keys(), ...nowBy.keys()])].sort();
-  let newCount = 0, exitCount = 0;
-  const rows = all.map((sym) => {
-    const p = prevBy.get(sym), n = nowBy.get(sym);
-    if (!p) newCount++;
-    if (!n) exitCount++;
-    const ltp = (n && Number.isFinite(n.ltp)) ? n.ltp : (p && Number.isFinite(p.ltp) ? p.ltp : NaN);
-    const prevVal = p && Number.isFinite(ltp) ? p.qty * ltp : 0;
-    const nowVal = n && Number.isFinite(ltp) ? n.qty * ltp : 0;
-    return { sym, prevQty: p ? p.qty : 0, nowQty: n ? n.qty : 0, prevVal, nowVal, deltaVal: nowVal - prevVal };
-  });
+  const { rows, newCount, exitCount } = compareSnapshots(state.snapshot, state.holdings);
   wrap.append(panel('Snapshot comparison',
     h('div', { class: 'pr-stats pr-stats4' },
       stat('New scrips', String(newCount)),
@@ -2115,21 +2062,9 @@ function renderMarketSection(result) {
   }
   const rows = result.rows;
   const withData = rows.filter((r) => getMarketData(r.scrip));
-  const weighted = (key) => {
-    let sum = 0, w = 0;
-    rows.forEach((r) => {
-      const m = getMarketData(r.scrip);
-      const v = m ? m[key] : NaN;
-      if (Number.isFinite(v) && Number.isFinite(r.currentValue) && r.currentValue > 0) { sum += v * r.currentValue; w += r.currentValue; }
-    });
-    return w > 0 ? sum / w : NaN;
-  };
-  const divIncome = rows.reduce((s, r) => {
-    const m = getMarketData(r.scrip);
-    const dy = m && Number.isFinite(m.dividendYield) ? m.dividendYield : NaN;
-    if (!Number.isFinite(dy) || !Number.isFinite(r.currentValue)) return s;
-    return s + r.currentValue * (dy / 100);
-  }, 0);
+  const vstats = valuationStats(rows, getMarketData);
+  const weighted = (key) => ({ peAnnual: vstats.pe, pb: vstats.pb, roeAnnual: vstats.roe })[key];
+  const divIncome = vstats.divIncome;
 
   wrap.append(panel('Valuation (from ' + info.source + (info.date ? ', ' + info.date : '') + ')',
     h('div', { class: 'pr-stats pr-stats4' },
@@ -2142,13 +2077,9 @@ function renderMarketSection(result) {
   ));
 
   // sector donut + tagging
-  const sectors = new Map();
-  rows.forEach((r) => {
-    const s = getSectorTag(r.scrip) || getMarketData(r.scrip)?.sector || 'Untagged';
-    sectors.set(s, (sectors.get(s) || 0) + (Number.isFinite(r.currentValue) ? r.currentValue : 0));
-  });
+  const sectors = sectorExposure(rows, getSectorTag, getMarketData);
   const sp = panel('Sector exposure (neutral palette)');
-  sp.append(donut([...sectors.entries()].map(([label, value]) => ({ label, value })), 'Sector exposure'));
+  sp.append(donut(sectors, 'Sector exposure'));
   const tag = h('details', { class: 'pr-drawer' });
   tag.append(h('summary', {}, 'Tag sectors yourself (session only)'));
   const grid = h('div', { class: 'pr-grid3' });
@@ -2211,6 +2142,71 @@ async function loadSamples() {
     toast('Sample data loaded (fake demo data).');
   } catch (e) {
     toast('Could not load samples. Upload your CSVs instead.', true);
+  }
+}
+
+/* ---------- complete PDF report ---------- */
+let pdfBusy = false;
+const REPORT_LABEL = 'Download Complete PDF Report';
+
+function reportButton(cls) {
+  return h('button', {
+    type: 'button', class: cls, title: 'One multi-page PDF with every analysis on these tabs, built in your browser',
+    onclick: (e) => downloadReport(e.currentTarget),
+  }, REPORT_LABEL);
+}
+
+function collectReportInput(result, health) {
+  const items = signalItems(result);
+  const c = ctx();
+  const fileName = (raw, fallback) => (raw && raw.file && raw.file.name ? raw.file.name : (raw ? fallback : ''));
+  return {
+    result, health, items, summary: summarizeSignals(items),
+    info: marketInfo(), cov: coverage(result.rows.map((r) => r.scrip)),
+    files: { holdings: fileName(state.holdingsRaw, 'MeroShare CSV'), wacc: fileName(state.waccRaw, 'WACC CSV'), snapshot: fileName(state.snapshotRaw, '') },
+    thresholds: state.thresholds, signalSettings: state.signalSettings, signalPreset: state.signalPreset,
+    rightPrice: state.rightPrice, fees: state.fees, targetWeights: state.targetWeights, averaging: state.averaging,
+    overrides: state.overrides, shock: state.shock, waccOnly: state.waccOnlyScrips,
+    snapshot: state.snapshot, holdings: state.holdings, generatedAt: new Date(),
+    getTag: getSectorTag, getMarket: getMarketData,
+    signalMeta: SIGNAL_META, signalRules: SIGNAL_RULES, trendRules: TREND_RULE_ROWS, signalDisclaimer: SIGNAL_DISCLAIMER,
+    deps: {
+      simulate: (shock, overrides) => simulate(state.merged, c, shock, overrides),
+      healthOf: (res) => healthScore(res, { weights: state.healthWeights }),
+      rebalanceTarget: (row, tw, total) => rebalanceTarget(row, tw, total, c),
+      averagingPlan: (row, qty, price) => averagingPlan(row, qty, price, c),
+      sellEstimate: (row) => sellEstimate(row, c),
+      totalsForSell: () => totalsForSell(result, c),
+      fmtMoney: (n) => money(n),
+    },
+  };
+}
+
+async function downloadReport(btn) {
+  if (pdfBusy) return;
+  if (state.mask) { toast('Turn off the privacy mask before downloading the report: it contains your amounts.', true); return; }
+  if (!state.merged.length) { toast('Upload your MeroShare and WACC files first.', true); return; }
+  pdfBusy = true;
+  if (btn) { btn.disabled = true; btn.textContent = 'Preparing PDF…'; }
+  try {
+    const [mod] = await Promise.all([
+      import('./report-pdf.js'),
+      ensureScript('../pdf-editor/vendor/pdf-lib/pdf-lib.min.js'),
+    ]);
+    if (!window.PDFLib) throw new Error('The PDF library did not load. Check your connection and try again.');
+    await new Promise((r) => setTimeout(r, 30));          // let the button repaint before the heavy work
+    const result = currentResult();
+    const health = healthScore(result, { weights: state.healthWeights });
+    const model = buildReportModel(collectReportInput(result, health));
+    const bytes = await mod.generateReport(model, window.PDFLib);
+    downloadBlob(new Blob([bytes], { type: 'application/pdf' }), mod.reportFileName(model.meta.generatedAt));
+    toast('Report downloaded (' + Math.max(1, Math.round(bytes.length / 1024)) + ' KB). It stays on your device.');
+  } catch (err) {
+    console.error(err);
+    toast('Could not create the PDF report: ' + (err && err.message ? err.message : err), true);
+  } finally {
+    pdfBusy = false;
+    if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = REPORT_LABEL; }
   }
 }
 
