@@ -33,6 +33,8 @@ on:
       - ai-lib/**
       - pdf-editor/**
       - tools/**
+      - portfolio-review/**   # Portfolio Review (incl. the PDF report) re-publishes at once
+      - about/**
       - og-image.png
 
 permissions:
