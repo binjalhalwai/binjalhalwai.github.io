@@ -66,7 +66,7 @@ const stamp = (d) => `${longDate(d)}, ${String(d.getHours()).padStart(2, '0')}:$
 class Doc {
   constructor(PDFLib, pdf, fonts, meta) {
     this.L = PDFLib; this.pdf = pdf; this.f = fonts; this.meta = meta;
-    this.M = 40; this.topPad = 56; this.botPad = 40;
+    this.M = 36; this.topPad = 54; this.botPad = 38; this.ox = null; this.ow = null; this.overflow = false;
     this.pages = []; this.landscape = false;
   }
 
@@ -84,13 +84,32 @@ class Doc {
     this.y = this.topPad;
     return this.page;
   }
-  get x0() { return this.M; }
-  get x1() { return this.W - this.M; }
-  get cw() { return this.W - 2 * this.M; }
+  get x0() { return this.ox != null ? this.ox : this.M; }
+  get cw() { return this.ow != null ? this.ow : this.W - 2 * this.M; }
+  get x1() { return this.x0 + this.cw; }
   get limit() { return this.H - this.botPad; }
-  ensure(h) { if (this.y + h > this.limit) this.newPage(); }
+  /* strict layout: the 5-page report never adds a page on its own; blocks are sized to fit. */
+  ensure(h) { if (this.y + h > this.limit) this.overflow = true; return this.y + h <= this.limit; }
+  room(h) { return this.y + h <= this.limit; }
   orient(landscape) { if (landscape !== this.landscape || this.y > this.topPad + 4) this.newPage(landscape); }
   gap(n = 8) { this.y += n; }
+  /* small section heading with a hairline */
+  sec(title, sub) {
+    this.txt(String(title).toUpperCase(), this.x0, this.y, { size: 7.8, font: 'b', color: C.olive });
+    this.y += 11;
+    this.line(this.x0, this.y, this.x1, this.y, C.rule, 0.6);
+    this.y += 6;
+    if (sub) { this.txt(sub, this.x0, this.y, { size: 6.9, color: C.mute, max: this.cw }); this.y += 10; }
+  }
+  /* two columns side by side; the page continues below the taller one */
+  cols(left, right, gap = 18) {
+    const y0 = this.y, x0 = this.x0, full = this.cw, w = (full - gap) / 2;
+    this.ow = w; this.ox = x0; left();
+    const yl = this.y; this.y = y0;
+    this.ox = x0 + w + gap; right();
+    const yr = this.y;
+    this.ox = null; this.ow = null; this.y = Math.max(yl, yr);
+  }
 
   /* ----- primitives (y is measured from the TOP of the page) ----- */
   txt(s, x, y, { size = 9, font = 'r', color = C.ink, align = 'left', max } = {}) {
@@ -206,8 +225,8 @@ class Doc {
   }
 
   /* ----- KPI cards ----- */
-  kpis(cards, perRow = 4) {
-    const gapX = 8, w = (this.cw - gapX * (perRow - 1)) / perRow, h = 52;
+  kpis(cards, perRow = 4, h = 52) {
+    const gapX = 8, w = (this.cw - gapX * (perRow - 1)) / perRow;
     for (let i = 0; i < cards.length; i += perRow) {
       this.ensure(h + 8);
       cards.slice(i, i + perRow).forEach((c, k) => {
@@ -215,8 +234,8 @@ class Doc {
         this.rect(x, this.y, w, h, { fill: C.white, stroke: C.rule });
         this.rect(x, this.y, w, 2.5, { fill: c.accent || C.olive2 });
         this.txt(String(c.label).toUpperCase(), x + 8, this.y + 8, { size: 6.6, color: C.mute, font: 'b', max: w - 14 });
-        this.txt(c.value, x + 8, this.y + 19, { size: w < 110 ? 11 : 13, font: 'b', color: c.color || C.ink, max: w - 14 });
-        if (c.sub) this.txt(c.sub, x + 8, this.y + 38, { size: 7, color: C.mute, max: w - 14 });
+        this.txt(c.value, x + 8, this.y + 18, { size: w < 100 ? 10.5 : 12.5, font: 'b', color: c.color || C.ink, max: w - 14 });
+        if (c.sub) this.txt(c.sub, x + 8, this.y + h - 13, { size: 6.8, color: C.mute, max: w - 14 });
       });
       this.y += h + 8;
     }
@@ -224,14 +243,19 @@ class Doc {
 
   /* ----- tables ----- */
   /* cols: [{ label, w, align, get(row) -> string | { t, color, bold }, wrap }] */
-  table({ cols, rows, size = 7.6, headSize = 7, maxLines = 3, empty = 'No rows.', totals }) {
+  table({ cols, rows, size = 7.6, headSize = 7, maxLines = 3, empty = 'No rows.', totals, pad = 3.6, fit }) {
     if (!rows.length) { this.note(empty); return; }
     const total = cols.reduce((s, c) => s + c.w, 0);
     const widths = cols.map((c) => (c.w / total) * this.cw);
-    const lh = size + 2.4, pad = 3.6;
+    const lh = size + 2.4;
+    if (fit) {                                   // cap the rows so the table always fits the page
+      const rhFix = lh + pad * 1.6;
+      const avail = this.limit - this.y - 17 - (totals ? rhFix : 0) - (fit.reserve || 0) - 10;
+      const maxRows = Math.max(3, Math.floor(avail / rhFix));
+      if (rows.length > maxRows) rows = [...rows.slice(0, maxRows - 1), fit.more(rows.slice(maxRows - 1))];
+    }
     const drawHead = () => {
       const hh = 17;
-      this.ensure(hh + lh * 2);
       this.rect(this.x0, this.y, this.cw, hh, { fill: C.band });
       let x = this.x0;
       cols.forEach((c, i) => {
@@ -253,14 +277,14 @@ class Doc {
         return { v, lines };
       });
       const rh = Math.max(...cells.map((c) => c.lines.length)) * lh + pad * 1.6;
-      if (this.y + rh > this.limit) { this.newPage(); drawHead(); }
+      if (this.y + rh > this.limit) this.overflow = true;
       if (isTotal) this.rect(this.x0, this.y, this.cw, rh, { fill: C.band });
       else if (idx % 2 === 1) this.rect(this.x0, this.y, this.cw, rh, { fill: C.zebra });
       let x = this.x0;
       cells.forEach((cell, i) => {
         const w = widths[i], al = cols[i].align || 'left';
         const tx = al === 'right' ? x + w - pad : al === 'center' ? x + w / 2 : x + pad;
-        cell.lines.forEach((ln, k) => this.txt(ln, tx, this.y + pad * 0.9 + k * lh, {
+        cell.lines.forEach((ln, k) => this.txt(ln, tx, this.y + pad * 0.85 + k * lh, {
           size, align: al, color: cell.v.color || C.ink, font: cell.v.bold || isTotal ? 'b' : 'r',
         }));
         x += w;
@@ -483,9 +507,17 @@ class Doc {
 }
 
 /* =========================================================================================
-   Report
+   Report: exactly five A4 pages
+     1  Summary            headline numbers, health, signals, best/worst, attention list
+     2  Allocation         treemap, share donut, P&L by scrip, concentration, gainers/losers
+     3  Holdings           one merged table (position + signal + trend + P/E + ROE) and signal chart
+     4  Risk & scenarios   loss buckets, stress ladder, valuation, net-if-sold, break-even, pending
+     5  Observations       insights, data quality, method, rules and the disclaimer
+   Every block is sized to fit its page. Tables cap their rows ("+N more holdings") instead of
+   spilling, so five pages stays five pages for any portfolio size.
    ========================================================================================= */
 const SIG = (i) => (i.signal ? i.signal.signal : 'NA');
+const S0 = (v) => (isNum(v) ? (v > 0 ? '+' : '') + fmtIN(v, 0) : '—');
 
 export async function generateReport(model, PDFLib) {
   const { PDFDocument, StandardFonts } = PDFLib;
@@ -507,563 +539,386 @@ export async function generateReport(model, PDFLib) {
   const { result: R, health: HS, items, summary: SUM } = model;
   const info = model.meta.screener;
   const hasMarket = !!info.loaded;
-
-  /* ---------------------------- cover ---------------------------- */
-  d.newPage(false, 'cover');
-  d.rect(0, 0, d.W, 470, { fill: C.bg });
-  d.rect(0, 470, d.W, 5, { fill: C.lime });
-  d.rrect(48, 56, 46, 46, 9, { fill: C.olive2 });
-  d.txt('BH', 71, 70, { size: 19, font: 'b', color: C.white, align: 'center' });
-  d.txt('BINJAL', 106, 62, { size: 19, font: 'b', color: C.white });
-  d.txt('HUB', 106 + d.width('BINJAL ', 19, 'b'), 62, { size: 19, font: 'b', color: C.lime });
-  d.txt('binjalhalwai.com.np', 106, 86, { size: 9, color: '#b9c39a' });
-  d.txt('PORTFOLIO REVIEW REPORT', 48, 190, { size: 10, font: 'b', color: C.lime });
-  d.txt('Complete Portfolio', 48, 208, { size: 36, font: 'b', color: C.white });
-  d.txt('Review', 48, 250, { size: 36, font: 'b', color: C.white });
-  d.txt('MeroShare holdings, WACC, signals, risk and scenarios', 48, 304, { size: 11.5, color: '#cfd8b3' });
-  d.line(48, 340, 190, 340, C.lime, 1.4);
-  d.txt('Report date', 48, 356, { size: 8, color: '#9fa982' });
-  d.txt(longDate(when), 48, 369, { size: 13, font: 'b', color: C.white });
-  d.txt('Generated', 250, 356, { size: 8, color: '#9fa982' });
-  d.txt(stamp(when), 250, 369, { size: 13, font: 'b', color: C.white });
+  const sm = model.signalMeta;
+  const itemOf = new Map(items.map((i) => [i.row, i]));
   const fl = model.meta.files;
-  d.txt('Prepared from', 48, 404, { size: 8, color: '#9fa982' });
-  d.txt(`${fl.holdings || 'MeroShare CSV'}  +  ${fl.wacc || 'WACC CSV'}`, 48, 417, { size: 9.5, color: C.white, max: d.W - 96 });
-  d.txt(hasMarket ? `Screener data as of ${info.date || 'n/a'} (${info.count} companies)` : 'Screener data: not available for this report', 48, 433, { size: 8.5, color: '#b9c39a' });
 
-  d.y = 498;
-  d.txt('SUMMARY', 48, d.y, { size: 8.5, font: 'b', color: C.olive2 });
-  d.y += 16;
+  /* ============================== PAGE 1: summary ============================== */
+  d.newPage(false, 'first');
+  d.rect(0, 0, d.W, 112, { fill: C.bg });
+  d.rect(0, 112, d.W, 3, { fill: C.lime });
+  d.rrect(36, 22, 36, 36, 8, { fill: C.olive2 });
+  d.txt('BH', 54, 32, { size: 15, font: 'b', color: C.white, align: 'center' });
+  d.txt('BINJAL', 80, 26, { size: 15, font: 'b', color: C.white });
+  d.txt('HUB', 80 + d.width('BINJAL ', 15, 'b'), 26, { size: 15, font: 'b', color: C.lime });
+  d.txt('binjalhalwai.com.np', 80, 45, { size: 8, color: '#b9c39a' });
+  d.txt('REPORT DATE', d.W - 36, 24, { size: 7, font: 'b', color: C.lime, align: 'right' });
+  d.txt(longDate(when), d.W - 36, 35, { size: 12.5, font: 'b', color: C.white, align: 'right' });
+  d.txt('Generated ' + stamp(when), d.W - 36, 52, { size: 7.4, color: '#9fa982', align: 'right' });
+  d.txt('Complete Portfolio Review', 36, 68, { size: 23, font: 'b', color: C.white });
+  d.txt(`Prepared from ${fl.holdings || 'MeroShare CSV'} + ${fl.wacc || 'WACC CSV'}   |   ` + (hasMarket ? `Screener data as of ${info.date || 'n/a'} (${info.count} companies)` : 'Screener data not available'),
+    36, 98, { size: 7.6, color: '#b9c39a', max: d.W - 72 });
+  d.y = 128;
+
+  const withCost = R.rows.filter((r) => r.adjustedCost != null).length;
   d.kpis([
-    { label: 'Portfolio value', value: CRs(R.totalCurrentValue), sub: `${R.scripCount} scrips`, accent: C.olive2 },
-    { label: 'Total investment', value: CRs(R.totalCost), sub: `${R.rows.filter((r) => r.adjustedCost != null).length} scrips with cost`, accent: C.olive2 },
+    { label: 'Portfolio value', value: CRs(R.totalCurrentValue), sub: `Rs ${fmtIN(R.totalCurrentValue, 2)}` },
+    { label: 'Total investment', value: CRs(R.totalCost), sub: `${withCost} scrips with cost` },
     { label: 'Unrealized P&L', value: (R.totalPL >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(R.totalPL)), sub: PS(R.plPct), color: tone(R.totalPL), accent: tone(R.totalPL) },
-    { label: 'Health score', value: `${HS.score}/100`, sub: 'rule-based', accent: C.olive2 },
-  ]);
-  d.para('This report prints the same results as the Portfolio Review page on binjalhalwai.com.np, calculated in your browser from the files you uploaded. Nothing was sent to a server. It is informational and is not investment advice.', { size: 8.4, color: C.mute });
-
-  /* ---------------------------- executive summary ---------------------------- */
-  d.newPage(false);
-  d.h1('Executive summary', 'Headline numbers for the uploaded portfolio');
+    { label: 'Day change', value: (R.totalDayChange >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(R.totalDayChange)), sub: PS(R.dayChangePct), color: tone(R.totalDayChange), accent: tone(R.totalDayChange) },
+  ], 4, 46);
   d.kpis([
-    { label: 'Total investment', value: CRs(R.totalCost), sub: `${R.rows.filter((r) => r.adjustedCost != null).length} scrips with cost` },
-    { label: 'Current value', value: CRs(R.totalCurrentValue), sub: `${R.scripCount} scrips` },
-    { label: 'Unrealized P&L', value: (R.totalPL >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(R.totalPL)), sub: `Rs ${fmtIN(R.totalPL, 2)} (${PS(R.plPct)})`, color: tone(R.totalPL), accent: tone(R.totalPL) },
-    { label: 'Day change', value: (R.totalDayChange >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(R.totalDayChange)), sub: `Rs ${fmtIN(R.totalDayChange, 2)} (${PS(R.dayChangePct)})`, color: tone(R.totalDayChange), accent: tone(R.totalDayChange) },
-    { label: 'Scrips', value: String(R.scripCount), sub: `${R.profitCount} profit / ${R.lossCount} loss` },
-    { label: 'Effective holdings', value: R.effectiveHoldings.toFixed(2), sub: `1 / HHI (${(R.hhi * 100).toFixed(1)})` },
     { label: 'Health score', value: `${HS.score}/100`, sub: 'rule-based, not a rating' },
-    { label: 'Data completeness', value: PU(R.dataCompleteness, 1), sub: 'cost and LTP present' },
-  ]);
+    { label: 'Scrips', value: String(R.scripCount), sub: `${R.profitCount} profit / ${R.lossCount} loss` },
+    { label: 'Effective holdings', value: R.effectiveHoldings.toFixed(2), sub: `top holding ${PU(R.top1, 1)}` },
+    hasMarket ? { label: 'Value in downtrend', value: PU(SUM.downtrendPct, 1), sub: 'share of portfolio value' }
+      : { label: 'Data completeness', value: PU(R.dataCompleteness, 1), sub: 'cost and LTP present' },
+  ], 4, 46);
+
   const sumValues = R.rows.reduce((s, r) => s + (isNum(r.currentValue) ? r.currentValue : 0), 0);
   d.note(R.reconciliation
-    ? `Reconciliation passed: the sum of scrip values (${Rs(sumValues)}) equals the portfolio value (${Rs(R.totalCurrentValue)}).`
+    ? `Reconciliation passed: the sum of scrip values (Rs ${fmtIN(sumValues, 2)}) equals the portfolio value.`
     : 'Reconciliation FAILED: the sum of scrip values does not equal the portfolio value. Check the column mapping before relying on this report.', R.reconciliation ? 'ok' : 'bad');
-  if (R.dayChangeExcluded) d.note(`${R.dayChangeExcluded} previous-close value(s) look wrong and are excluded from the day-change total (see "Data quality").`, 'warn');
+  if (R.dayChangeExcluded) d.note(`${R.dayChangeExcluded} previous-close value(s) look wrong and are left out of the day change (see page 5). Fix the column mapping on the Overview tab and download again.`, 'warn');
 
-  if (hasMarket) {
-    d.h2('10-second read');
-    const att = items.filter((i) => SIG(i) === 'SELL' || (i.market && i.market.trend === 'Downtrend')).length;
-    d.kpis([
-      { label: 'How much', value: CRs(R.totalCurrentValue), sub: `${R.scripCount} scrips` },
-      { label: 'How I am doing', value: (R.totalPL >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(R.totalPL)), sub: PS(R.plPct), color: tone(R.totalPL) },
-      { label: 'Trending against me', value: String(att), sub: 'sell signals or downtrends' },
-      { label: 'Value in downtrend', value: PU(SUM.downtrendPct, 1), sub: 'share of portfolio value' },
-    ]);
-  }
-
-  d.h2('Portfolio health score', 'Weighted from five transparent sub-scores (weights are editable on the Overview tab)');
-  Object.entries(HS.subs).forEach(([k, v]) => {
-    d.ensure(18);
-    d.txt(k, d.x0, d.y + 1, { size: 8.4 });
-    d.rect(d.x0 + 110, d.y, 250, 9, { fill: C.zebra });
-    d.rect(d.x0 + 110, d.y, Math.max(1, (Math.max(0, Math.min(100, v)) / 100) * 250), 9, { fill: v >= 70 ? C.ok : v >= 40 ? C.WATCH : C.bad });
-    d.txt(String(Math.round(v)), d.x0 + 368, d.y + 1, { size: 8.4, font: 'b' });
-    d.txt(`weight ${HS.weights[k]}`, d.x0 + 395, d.y + 1, { size: 7.4, color: C.mute });
-    d.y += 15;
-  });
   d.gap(2);
-  Object.entries(HS.rules).forEach(([k, text]) => d.para(`${k}: ${text}`, { size: 7.6, color: C.mute, gapAfter: 1.5 }));
-  d.gap(4);
+  d.cols(() => {
+    d.sec('Portfolio health');
+    d.txt(String(HS.score), d.x0, d.y - 2, { size: 26, font: 'b', color: HS.score >= 70 ? C.ok : HS.score >= 40 ? C.warn : C.bad });
+    d.txt('/ 100', d.x0 + d.width(String(HS.score), 26, 'b') + 6, d.y + 12, { size: 9, color: C.mute });
+    d.y += 32;
+    const names = { concentration: 'Concentration', diversification: 'Diversification', lossDepth: 'Loss depth', data: 'Data quality', pending: 'Pending units' };
+    Object.entries(HS.subs).forEach(([k, v]) => {
+      d.txt(names[k] || k, d.x0, d.y + 1, { size: 7.6 });
+      const bx = d.x0 + 74, bw = d.cw - 74 - 44;
+      d.rect(bx, d.y, bw, 8, { fill: C.zebra });
+      d.rect(bx, d.y, Math.max(1, (Math.max(0, Math.min(100, v)) / 100) * bw), 8, { fill: v >= 70 ? C.ok : v >= 40 ? C.WATCH : C.bad });
+      d.txt(`${Math.round(v)}  (w ${HS.weights[k]})`, d.x1, d.y + 1, { size: 7, align: 'right', color: C.mute });
+      d.y += 13;
+    });
+  }, () => {
+    d.sec('Signals');
+    if (!hasMarket) { d.para('Screener data was not available, so signals use position data only.', { size: 7.8, color: C.mute }); return; }
+    const order = ['HOLD', 'WATCH', 'SELL'];
+    order.forEach((k) => {
+      d.rect(d.x0, d.y + 1, 7, 7, { fill: C[k] });
+      d.txt(`${sm[k].label}  ${SUM.counts[k]}`, d.x0 + 12, d.y, { size: 8, font: 'b' });
+      const bx = d.x0 + 74, bw = d.cw - 74 - 40, share = SUM.value[k + 'Pct'] || 0;
+      d.rect(bx, d.y, bw, 8, { fill: C.zebra });
+      d.rect(bx, d.y, Math.max(0, (share / 100) * bw), 8, { fill: C[k] });
+      d.txt(PU(share, 1), d.x1, d.y, { size: 7.4, align: 'right', color: C.mute });
+      d.y += 15;
+    });
+    d.txt('Bars show the share of portfolio VALUE.', d.x0, d.y - 2, { size: 6.8, color: C.mute });
+    d.y += 10;
+    d.txt(`Trend: ${model.trend.Uptrend} up, ${model.trend.Mixed} mixed, ${model.trend.Downtrend} down.   Paused ${SUM.counts.PAUSED}, insufficient ${SUM.counts.NA}.`, d.x0, d.y, { size: 7.4, color: C.ink, max: d.cw });
+    d.y += 11;
+    d.txt('Rule-based scores. Not buy/sell advice.', d.x0, d.y, { size: 6.8, color: C.mute });
+    d.y += 10;
+  });
 
-  d.h2('Best and worst performers');
+  d.gap(4);
+  d.sec('Best and worst performers');
+  const bw = new Map();
+  const tag = (r, t) => { if (!r) return; const e = bw.get(r.scrip) || { row: r, tags: [] }; e.tags.push(t); bw.set(r.scrip, e); };
+  tag(R.best, 'Best % return'); tag(R.worst, 'Worst % return'); tag(model.gainers[0], 'Largest Rs gain'); tag(model.losers[0], 'Largest Rs loss');
   d.table({
     cols: [
-      { label: 'Scrip', w: 12, get: (r) => ({ t: r.scrip, bold: true }) },
-      { label: 'Best / worst', w: 18, get: (r) => r.tag },
-      { label: 'P&L', w: 22, align: 'right', get: (r) => ({ t: RsS(r.pl), color: tone(r.pl) }) },
-      { label: 'P&L %', w: 14, align: 'right', get: (r) => ({ t: PS(r.plPct), color: tone(r.plPct) }) },
-      { label: 'Value', w: 22, align: 'right', get: (r) => Rs(r.currentValue) },
-      { label: 'Weight', w: 12, align: 'right', get: (r) => PU(r.weight, 1) },
+      { label: 'Scrip', w: 9, get: (e) => ({ t: e.row.scrip, bold: true }) },
+      { label: 'Why listed', w: 27, get: (e) => e.tags.join(', ') },
+      { label: 'P&L', w: 19, align: 'right', get: (e) => ({ t: RsS(e.row.pl), color: tone(e.row.pl) }) },
+      { label: 'P&L %', w: 12, align: 'right', get: (e) => ({ t: PS(e.row.plPct), color: tone(e.row.plPct) }) },
+      { label: 'Value', w: 19, align: 'right', get: (e) => Rs(e.row.currentValue) },
+      { label: 'Weight', w: 10, align: 'right', get: (e) => PU(e.row.weight, 1) },
     ],
-    rows: [R.best && { ...R.best, tag: 'Best % return' }, R.worst && { ...R.worst, tag: 'Worst % return' },
-      model.gainers[0] && { ...model.gainers[0], tag: 'Largest Rs gain' }, model.losers[0] && { ...model.losers[0], tag: 'Largest Rs loss' }].filter(Boolean),
-    empty: 'No profit or loss figures yet. Upload a WACC file with a cost for each scrip.',
+    rows: [...bw.values()], size: 7.6, pad: 2.6, empty: 'No profit or loss figures yet. Upload a WACC file with a cost for each scrip.',
   });
 
-  d.h2('Observations for review', 'Plain rule-based facts about the uploaded files. Not advice.');
-  if (model.insights.length) {
-    d.bullets(model.insights.map((l) => (l.scrip ? l.scrip : '') + l.text));
-  } else d.note('No rule-based observations yet.');
-  if (model.attention.length) {
-    d.h2('Attention list', 'Items the rules flag for a second look');
+  d.sec('Attention list', 'Items the rules flag for a second look');
+  const attn = model.attention;
+  if (!attn.length) d.note('Nothing needs attention under the current rules.', 'ok');
+  else {
+    const room = Math.max(2, Math.floor((d.limit - d.y - 40) / 21));
     d.table({
       cols: [
-        { label: 'Scrip', w: 10, get: (a) => ({ t: a.scrip, bold: true }) },
-        { label: 'Why it is listed', w: 90, wrap: true, get: (a) => ({ t: a.text, color: a.tone === 'bad' ? C.bad : a.tone === 'wa' ? C.warn : C.ink }) },
+        { label: 'Scrip', w: 9, get: (a) => ({ t: a.scrip, bold: true }) },
+        { label: 'Why it is listed', w: 91, wrap: true, get: (a) => ({ t: a.text, color: a.tone === 'bad' ? C.bad : a.tone === 'wa' ? C.warn : C.ink }) },
       ],
-      rows: model.attention.slice(0, 12), size: 7.8,
+      rows: attn.slice(0, Math.min(8, room)), size: 7.3, maxLines: 2, pad: 2.4,
     });
-  } else d.note('Nothing needs attention under the current rules.', 'ok');
+    if (attn.length > Math.min(8, room)) d.para(`+${attn.length - Math.min(8, room)} more on the Overview tab.`, { size: 7, color: C.mute, gapAfter: 2 });
+  }
 
-  /* ---------------------------- allocation ---------------------------- */
+  if (model.insights.length && d.room(70)) {
+    d.gap(4);
+    d.sec('Key observations', 'Rule-based facts about the uploaded files. Not advice. Full list on page 5.');
+    const fitN = Math.max(1, Math.min(model.insights.length, Math.floor((d.limit - d.y - 8) / 13)));
+    d.bullets(model.insights.slice(0, fitN).map((l) => (l.scrip ? l.scrip : '') + l.text), { size: 7.6 });
+  }
+
+  /* ============================== PAGE 2: allocation ============================== */
   d.newPage(false);
-  d.h1('Allocation and concentration', 'Where the money sits and how concentrated it is');
-  d.treemap(model.byValue.slice(0, 18).map((r, i) => ({ label: r.scrip, value: r.currentValue, color: PALETTE[i % PALETTE.length] })), { title: 'By value (largest 18)', h: 190 });
-  const top10 = model.byValue.slice(0, 10);
-  const restV = model.byValue.slice(10).reduce((s, r) => s + (isNum(r.currentValue) ? r.currentValue : 0), 0);
-  d.donut([
-    ...top10.map((r) => ({ label: r.scrip, value: r.currentValue, note: fmtIN(r.weight, 1) + '%' })),
-    ...(restV > 0 ? [{ label: `Other ${model.byValue.length - 10} scrips`, value: restV, color: '#c9ceb8', note: fmtIN((restV / R.totalCurrentValue) * 100, 1) + '%' }] : []),
-  ], { title: 'Share of portfolio', size: 160 });
-  d.h2('Concentration');
-  d.kpis([
-    { label: 'HHI', value: (R.hhi * 100).toFixed(1), sub: 'sum of squared weights x 100' },
-    { label: 'Effective holdings', value: R.effectiveHoldings.toFixed(2), sub: '1 / HHI' },
-    { label: 'Top 1', value: PU(R.top1, 1) }, { label: 'Top 3', value: PU(R.top3, 1) },
-    { label: 'Top 5', value: PU(R.top5, 1) }, { label: 'Cost in loss', value: PU(R.pctCostInLoss, 1) },
-    { label: 'Avg loss depth', value: PU(R.weightedLossDepth, 1) }, { label: 'Data completeness', value: PU(R.dataCompleteness, 1) },
-  ]);
-  d.h2('Stock-wise allocation', 'Every holding, largest first');
-  d.table({
-    cols: [
-      { label: '#', w: 4, get: (r) => String(model.byValue.indexOf(r) + 1) },
-      { label: 'Scrip', w: 12, get: (r) => ({ t: r.scrip, bold: true }) },
-      { label: 'Adj. qty', w: 12, align: 'right', get: (r) => N(r.adjustedQty, 0) },
-      { label: 'Cost', w: 20, align: 'right', get: (r) => (r.adjustedCost != null ? Rs(r.adjustedCost) : '—') },
-      { label: 'Value', w: 20, align: 'right', get: (r) => Rs(r.currentValue) },
-      { label: 'Weight', w: 12, align: 'right', get: (r) => PU(r.weight, 2) },
-      { label: 'P&L %', w: 12, align: 'right', get: (r) => ({ t: PS(r.plPct), color: tone(r.plPct) }) },
-    ],
-    rows: model.byValue,
+  d.h1('Allocation and performance', 'Where the money sits and how each holding is doing');
+  d.treemap(model.byValue.slice(0, 18).map((r, i) => ({ label: r.scrip, value: r.currentValue, color: PALETTE[i % PALETTE.length] })), { title: 'By value (largest 18)', h: 150 });
+
+  const top8 = model.byValue.slice(0, 8);
+  const restV = model.byValue.slice(8).reduce((s, r) => s + (isNum(r.currentValue) ? r.currentValue : 0), 0);
+  d.cols(() => {
+    d.donut([
+      ...top8.map((r) => ({ label: r.scrip, value: r.currentValue, note: fmtIN(r.weight, 1) + '%' })),
+      ...(restV > 0 ? [{ label: `Other ${model.byValue.length - 8}`, value: restV, color: '#c9ceb8', note: fmtIN((restV / R.totalCurrentValue) * 100, 1) + '%' }] : []),
+    ], { title: 'Share of portfolio', size: 104, legendW: d.cw - 104 - 22 });
+  }, () => {
+    d.diverging(model.plTop.slice(0, 10).sort((a, b) => b.pl - a.pl).map((r) => ({ label: r.scrip, value: r.pl, text: RsS(r.pl, 0) })),
+      { title: 'P&L by scrip (10 largest)', labelW: 40, barH: 9 });
   });
-  d.hbars(model.byValue.slice(0, 20).map((r) => ({ label: r.scrip, value: r.weight, text: fmtIN(r.weight, 2) + '%' })), { title: 'Weight of the 20 largest holdings' });
 
-  /* ---------------------------- performance ---------------------------- */
-  d.newPage(false);
-  d.h1('Performance', 'Profit and loss against adjusted WACC');
-  d.diverging(model.plTop.slice().sort((a, b) => b.pl - a.pl).map((r) => ({ label: r.scrip, value: r.pl, text: RsS(r.pl, 0) })),
-    { title: 'P&L by scrip (20 largest contributors)' });
-  d.h2('Top gainers');
+  d.gap(2);
+  d.kpis([
+    { label: 'HHI', value: (R.hhi * 100).toFixed(1), sub: 'sum of sq. weights' },
+    { label: 'Eff. holdings', value: R.effectiveHoldings.toFixed(2), sub: '1 / HHI' },
+    { label: 'Top 1', value: PU(R.top1, 1) }, { label: 'Top 3', value: PU(R.top3, 1) }, { label: 'Top 5', value: PU(R.top5, 1) },
+    { label: 'Cost in loss', value: PU(R.pctCostInLoss, 1), sub: 'avg depth ' + PU(R.weightedLossDepth, 1) },
+  ], 6, 44);
+
   const plCols = [
-    { label: 'Scrip', w: 16, get: (r) => ({ t: r.scrip, bold: true }) },
+    { label: 'Scrip', w: 14, get: (r) => ({ t: r.scrip, bold: true }) },
     { label: 'P&L', w: 30, align: 'right', get: (r) => ({ t: RsS(r.pl), color: tone(r.pl) }) },
     { label: 'P&L %', w: 18, align: 'right', get: (r) => ({ t: PS(r.plPct), color: tone(r.plPct) }) },
-    { label: 'Value', w: 30, align: 'right', get: (r) => Rs(r.currentValue) },
   ];
-  d.table({ cols: plCols, rows: model.gainers, empty: 'None.' });
-  d.h2('Top losers');
-  d.table({ cols: plCols, rows: model.losers, empty: 'None.' });
+  d.cols(() => { d.sec('Top gainers'); d.table({ cols: plCols, rows: model.gainers, empty: 'None.', size: 7.4, pad: 2.6 }); },
+    () => { d.sec('Top losers'); d.table({ cols: plCols, rows: model.losers, empty: 'None.', size: 7.4, pad: 2.6 }); });
 
-  /* ---------------------------- sector + valuation ---------------------------- */
+  const barRows = Math.max(4, Math.min(14, Math.floor((d.limit - d.y - 34) / 16)));
+  d.hbars(model.byValue.slice(0, barRows).map((r) => ({ label: r.scrip, value: r.weight, text: fmtIN(r.weight, 2) + '%  ' + CRs(r.currentValue) })),
+    { title: `Stock-wise allocation: the ${Math.min(barRows, model.byValue.length)} largest holdings (full list on page 3)`, labelW: 56, barH: 9 });
+
+  /* ============================== PAGE 3: holdings ============================== */
   d.newPage(false);
-  d.h1('Sector exposure and valuation', 'Weighted by your portfolio value');
-  d.h2('Sector exposure');
-  if (!hasMarket) {
-    d.note('Market data is not available for this report, so sector exposure is locked. The screener data loads automatically when available, or add a market CSV on the upload page.', 'warn');
-  } else {
-    if (!model.sectorsTagged) d.note('No sector information is available: the screener export has no sector column and no sectors were tagged. Tag sectors in the Fundamentals/Insights area (session only) and download the report again to include a real sector split. Nothing is guessed.', 'warn');
-    d.donut(model.sectors.map((s) => ({ ...s, color: s.label === 'Untagged' ? '#c9ceb8' : undefined })), { title: model.sectorsTagged ? 'Sector exposure' : 'Sector exposure (all holdings untagged)', size: 120 });
-  }
-  d.h2('Valuation and income', hasMarket ? `From the screener as of ${info.date || 'n/a'}` : undefined);
-  if (model.valuation) {
-    const V = model.valuation;
-    const cost = R.totalCost || 0;
-    d.kpis([
-      { label: 'Weighted P/E', value: orNA(V.pe), sub: 'annualised, from the screener' },
-      { label: 'Weighted P/B', value: orNA(V.pb), sub: 'price to book' },
-      { label: 'Weighted ROE', value: orNA(V.roe, 2, '%'), sub: 'annualised' },
-      { label: 'Est. annual dividend', value: Rs(V.divIncome), sub: cost > 0 ? 'yield on cost ' + PU((V.divIncome / cost) * 100, 2) : 'value x dividend yield' },
-    ]);
-    const cov = info.coverage;
-    d.para(`${cov.matched.length} of ${cov.total} holdings matched the screener (${PU(cov.pct, 0)}). ${cov.unmatched.length ? 'Unmatched: ' + cov.unmatched.join(', ') + '.' : 'Coverage is complete.'}`, { size: 8.2, color: C.mute });
-    const withPe = items.filter((i) => i.market && isNum(i.market.peAnnual) && i.market.peAnnual > 0 && isNum(i.market.roeAnnual));
-    d.scatter(withPe.map((i) => ({ label: i.row.scrip, x: i.market.peAnnual, y: i.market.roeAnnual, value: i.row.currentValue || 0, color: C[SIG(i)] })),
-      { title: 'Valuation map: P/E vs ROE (bubble = your position value)', xLabel: 'P/E (Annu.)', yLabel: 'ROE (Annu.) %', zeroX: false, zeroY: true, h: 175, empty: 'No holding has both P/E and ROE in the screener.' });
-    d.hbars(items.filter((i) => i.market && i.market.dividendYield > 0)
-      .sort((a, b) => (b.market.dividendYield * (b.row.currentValue || 0)) - (a.market.dividendYield * (a.row.currentValue || 0))).slice(0, 12)
-      .map((i) => ({ label: i.row.scrip, value: (i.row.currentValue || 0) * i.market.dividendYield / 100, text: money((i.row.currentValue || 0) * i.market.dividendYield / 100, 0), color: '#6b7a8f' })),
-    { title: 'Dividend income estimate: 12 largest (screener yield x your value)' });
-  } else d.note('Valuation needs screener data. It was not available, so nothing is estimated.', 'warn');
+  d.h1('Holdings and signals', 'Position, signal, trend and valuation for every holding in one table');
+  if (hasMarket) {
+    d.stacked(['HOLD', 'WATCH', 'SELL', 'PAUSED', 'NA'].map((k) => ({ label: sm[k].label, value: SUM.value[k], color: C[k] })), { title: 'Portfolio value by signal' });
+  } else d.note('Screener data was not available: signal, trend, RSI, P/E and ROE columns show n/a instead of guesses.', 'warn');
 
-  /* ---------------------------- signals ---------------------------- */
-  d.newPage(false);
-  d.h1('Signals', 'Rule-based scores from trend, technical, fundamental and position evidence');
-  if (!hasMarket) d.note('Without screener data only the position block is available, so most holdings show "Insufficient data" instead of a guess.', 'warn');
-  d.para(`Screener data: ${hasMarket ? `${info.date || 'n/a'} (${info.count} companies, ${info.ageTradingDays} trading days old)` : 'not available'}. Preset: ${model.meta.signalPreset}.`, { size: 8.2, color: C.mute });
-  const sm = model.signalMeta;
-  d.kpis([
-    { label: 'Hold', value: String(SUM.counts.HOLD), sub: PU(SUM.value.HOLDPct, 1) + ' of value', accent: C.HOLD },
-    { label: 'Watch', value: String(SUM.counts.WATCH), sub: PU(SUM.value.WATCHPct, 1) + ' of value', accent: C.WATCH },
-    { label: 'Sell', value: String(SUM.counts.SELL), sub: PU(SUM.value.SELLPct, 1) + ' of value', accent: C.SELL },
-    { label: 'Value in downtrend', value: PU(SUM.downtrendPct, 1), sub: 'share of portfolio value', accent: C.bad },
-  ]);
-  const order = ['HOLD', 'WATCH', 'SELL', 'PAUSED', 'NA'];
-  d.stacked(order.map((k) => ({ label: sm[k].label, value: SUM.value[k], color: C[k] })), { title: 'Portfolio value by signal' });
-  d.donut(order.filter((k) => SUM.counts[k]).map((k) => ({ label: sm[k].label, value: SUM.counts[k], color: C[k], note: String(SUM.counts[k]) })), { title: 'Count by signal', size: 120 });
-  d.para(`Trend: ${model.trend.Uptrend} uptrend, ${model.trend.Mixed} mixed, ${model.trend.Downtrend} downtrend${model.trend.none ? ', ' + model.trend.none + ' n/a' : ''}.  Pending/paused: ${SUM.counts.PAUSED} paused, ${SUM.counts.NA} with insufficient data.`, { size: 8.4 });
-  const qs = items.filter((i) => i.market && quadrantOf(i));
-  const QN = ['Uptrend + in profit', 'Uptrend + below WACC', 'Downtrend + in profit', 'Downtrend + below WACC'];
-  d.scatter(qs.map((i) => ({ label: i.row.scrip, x: i.row.plPct, y: i.signal.blocks[0].score ?? 0, value: i.row.currentValue || 0, color: C[SIG(i)] })), {
-    title: 'Signal vs your position (bubble size = position value)', xLabel: 'P&L vs adjusted WACC (%)', yLabel: 'Trend score',
-    quadrants: QN, empty: 'No matched holding has both a P&L and a trend score yet.',
-    note: 'Quadrants: ' + QN.map((k) => `${k} ${qs.filter((i) => quadrantOf(i) === k).length}`).join('  |  '),
-  });
-  d.note(model.signalDisclaimer);
-
-  /* scorecard + holdings tables use landscape pages */
-  const ordIdx = { SELL: 0, WATCH: 1, PAUSED: 2, NA: 3, HOLD: 4 };   // same order as the Signals tab scorecard
-  d.newPage(true);
-  d.h1('Signal scorecard', 'Why each signal fired (score -100 to +100)');
-  const bs = (i, k) => (i.signal.blocks[k] && isNum(i.signal.blocks[k].score) ? String(i.signal.blocks[k].score) : 'n/a');
+  const sigText = (r) => { const i = itemOf.get(r); if (!i) return ''; const k = SIG(i); return { t: k === 'NA' ? 'n/a' : `${sm[k].label} ${i.signal.score}`, color: C[k], bold: true }; };
+  const mk = (r) => { const i = itemOf.get(r); return i ? i.market : null; };
+  const trendShort = { Uptrend: 'Up', Downtrend: 'Down', Mixed: 'Mixed' };
   d.table({
     cols: [
-      { label: 'Scrip', w: 7, get: (i) => ({ t: i.row.scrip, bold: true }) },
-      { label: 'Signal', w: 9, get: (i) => ({ t: sm[SIG(i)].label, color: C[SIG(i)], bold: true }) },
-      { label: 'Score', w: 5, align: 'right', get: (i) => String(i.signal.score) },
-      { label: 'Confidence', w: 7, get: (i) => i.signal.confidence },
-      { label: 'Trend', w: 5, align: 'right', get: (i) => bs(i, 0) },
-      { label: 'Tech', w: 5, align: 'right', get: (i) => bs(i, 1) },
-      { label: 'Fund.', w: 5, align: 'right', get: (i) => bs(i, 2) },
-      { label: 'Pos.', w: 5, align: 'right', get: (i) => bs(i, 3) },
-      { label: 'Agree (T/Te/F/P)', w: 9, get: (i) => i.signal.agreement.map((a) => (a == null ? '~' : a > 0 ? '+' : a < 0 ? '-' : '0')).join(' ') },
-      { label: 'Top reasons', w: 43, wrap: true, get: (i) => (i.signal.reasons.length ? i.signal.reasons.slice(0, 3).map((r) => r.text).join('; ') : i.signal.detail) },
+      { label: 'Scrip', w: 8, get: (r) => ({ t: r.scrip, bold: true }) },
+      { label: 'Qty', w: 5.5, align: 'right', get: (r) => N(r.adjustedQty, 0) },
+      { label: 'WACC', w: 7.5, align: 'right', get: (r) => N(r.adjustedWacc) },
+      { label: 'LTP', w: 7.5, align: 'right', get: (r) => N(r.ltp) },
+      { label: 'Value', w: 10, align: 'right', get: (r) => N(r.currentValue, 0) },
+      { label: 'P&L', w: 9.5, align: 'right', get: (r) => ({ t: S0(r.pl), color: tone(r.pl) }) },
+      { label: 'P&L %', w: 7.5, align: 'right', get: (r) => ({ t: PS(r.plPct), color: tone(r.plPct) }) },
+      { label: 'Wt %', w: 6.5, align: 'right', get: (r) => PU(r.weight, 1) },
+      { label: 'Signal', w: 9.5, get: sigText },
+      { label: 'Trend', w: 6, get: (r) => { const m = mk(r); return m && m.trend ? { t: trendShort[m.trend] || m.trend, color: m.trend === 'Uptrend' ? C.ok : m.trend === 'Downtrend' ? C.bad : C.ink } : (r._tot ? '' : 'n/a'); } },
+      { label: 'RSI', w: 4.5, align: 'right', get: (r) => (r._tot ? '' : orNA(mk(r) && mk(r).rsi, 0)) },
+      { label: 'P/E', w: 5.5, align: 'right', get: (r) => (r._tot ? '' : orNA(mk(r) && mk(r).peAnnual, 1)) },
+      { label: 'ROE %', w: 5.5, align: 'right', get: (r) => (r._tot ? '' : orNA(mk(r) && mk(r).roeAnnual, 1)) },
     ],
-    rows: items.slice().sort((a, b) => (ordIdx[SIG(a)] - ordIdx[SIG(b)]) || (a.signal.score - b.signal.score)), size: 7.2, maxLines: 3,
-  });
-
-  /* ---------------------------- holdings ---------------------------- */
-  d.newPage(true);
-  d.h1('Holdings: position', 'Quantity, cost, value and P&L after pending bonus and right units');
-  d.table({
-    cols: [
-      { label: 'Scrip', w: 7, get: (r) => ({ t: r.scrip, bold: true }) },
-      { label: 'Qty', w: 6, align: 'right', get: (r) => N(r.baseQty, 0) },
-      { label: 'WACC', w: 8, align: 'right', get: (r) => N(r.waccRate) },
-      { label: 'Cost', w: 11, align: 'right', get: (r) => (r.adjustedCost != null ? N(r.adjustedCost) : '—') },
-      { label: 'Bonus', w: 5, align: 'right', get: (r) => N(r.pendingBonus, 0) },
-      { label: 'Right', w: 5, align: 'right', get: (r) => N(r.pendingRight, 0) },
-      { label: 'Adj qty', w: 6, align: 'right', get: (r) => N(r.adjustedQty, 0) },
-      { label: 'Adj WACC', w: 8, align: 'right', get: (r) => N(r.adjustedWacc) },
-      { label: 'LTP', w: 7, align: 'right', get: (r) => N(r.ltp) },
-      { label: 'Value', w: 11, align: 'right', get: (r) => N(r.currentValue) },
-      { label: 'P&L', w: 10, align: 'right', get: (r) => ({ t: N(r.pl), color: tone(r.pl) }) },
-      { label: 'P&L %', w: 7, align: 'right', get: (r) => ({ t: PS(r.plPct), color: tone(r.plPct) }) },
-      { label: 'Day chg', w: 8, align: 'right', get: (r) => ({ t: N(r.dayChange), color: tone(r.dayChange) }) },
-      { label: 'Weight', w: 6, align: 'right', get: (r) => PU(r.weight, 2) },
-      { label: 'Break-even', w: 8, align: 'right', get: (r) => N(r.breakEven) },
-      { label: 'Contrib.', w: 6, align: 'right', get: (r) => PS(r.contribution) },
-    ],
-    rows: R.rows.slice().sort((a, b) => (a.scrip > b.scrip ? 1 : -1)), size: 6.9, headSize: 6.4,
-    totals: {
-      scrip: 'Total', pendingBonus: R.rows.reduce((s, r) => s + r.pendingBonus, 0), pendingRight: R.rows.reduce((s, r) => s + r.pendingRight, 0),
-      adjustedCost: R.totalCost, currentValue: R.totalCurrentValue, pl: R.totalPL, plPct: R.plPct,
-      dayChange: R.totalDayChange, weight: R.rows.reduce((s, r) => s + (isNum(r.weight) ? r.weight : 0), 0), contribution: R.plPct,
+    rows: model.byValue, size: 7, headSize: 6.4, pad: 2.1,
+    totals: { scrip: 'Total', _tot: true, currentValue: R.totalCurrentValue, pl: R.totalPL, plPct: R.plPct, weight: 100 },
+    fit: {
+      reserve: 20,
+      more: (hid) => ({ scrip: `+${hid.length} more`, _tot: true, currentValue: hid.reduce((s, r) => s + (r.currentValue || 0), 0), pl: hid.reduce((s, r) => s + (isNum(r.pl) ? r.pl : 0), 0), weight: hid.reduce((s, r) => s + (r.weight || 0), 0) }),
     },
   });
+  d.para('Amounts in Rs, rounded to whole rupees; WACC and LTP are per share. WACC includes pending bonus and right units. Signal = rule-based score from -100 to +100 (Hold / Watch / Sell). It is a mechanical summary, not advice; reasons for every signal are on the Signals tab.', { size: 6.8, color: C.mute, gapAfter: 4 });
 
-  /* fundamentals + technicals */
-  if (hasMarket) {
-    d.newPage(true);
-    d.h1('Fundamentals', `Screener data as of ${info.date || 'n/a'}. Sector is n/a unless you tagged it.`);
-    d.table({
-      cols: [
-        { label: 'Scrip', w: 7, get: (i) => ({ t: i.row.scrip, bold: true }) },
-        { label: 'Sector', w: 9, get: (i) => (i.market && i.market.sector) || 'n/a' },
-        { label: 'P/E', w: 5, align: 'right', get: (i) => orNA(i.market && i.market.peAnnual) },
-        { label: 'P/B', w: 5, align: 'right', get: (i) => orNA(i.market && i.market.pb) },
-        { label: 'ROE %', w: 6, align: 'right', get: (i) => orNA(i.market && i.market.roeAnnual, 2, '%') },
-        { label: 'EPS (TTM)', w: 7, align: 'right', get: (i) => orNA(i.market && i.market.epsTtm) },
-        { label: 'Div. yield', w: 7, align: 'right', get: (i) => orNA(i.market && i.market.dividendYield, 2, '%') },
-        { label: 'Quality', w: 6, align: 'right', get: (i) => orNA(i.market && i.market.qualityScore, 0) },
-        { label: 'Valuation', w: 8, get: (i) => (i.market && i.market.valuation) || 'n/a' },
-        { label: 'Mkt cap (Arba)', w: 8, align: 'right', get: (i) => (i.market && isNum(i.market.marketCap) ? fmtIN(i.market.marketCap / 1e6, 2) : 'n/a') },
-        { label: 'Flags', w: 12, get: (i) => (i.market && i.market.flags && i.market.flags.length ? i.market.flags.join(', ') : '-') },
-      ],
-      rows: items.slice().sort((a, b) => (a.row.scrip > b.row.scrip ? 1 : -1)), size: 7.2,
+  if (hasMarket && d.room(190)) {
+    const qs = items.filter((i) => i.market && quadrantOf(i));
+    const QN = ['Uptrend + in profit', 'Uptrend + below WACC', 'Downtrend + in profit', 'Downtrend + below WACC'];
+    d.scatter(qs.map((i) => ({ label: i.row.scrip, x: i.row.plPct, y: i.signal.blocks[0].score ?? 0, value: i.row.currentValue || 0, color: C[SIG(i)] })), {
+      title: 'Signal vs your position (bubble = position value, colour = signal)', xLabel: 'P&L vs adjusted WACC (%)', yLabel: 'Trend score',
+      quadrants: QN, h: Math.min(300, Math.max(150, d.limit - d.y - 26)), empty: 'No matched holding has both a P&L and a trend score yet.',
+      note: QN.map((k) => `${k} ${qs.filter((i) => quadrantOf(i) === k).length}`).join('   |   '),
     });
-    d.para('P/E and P/B heat on the website is relative to the screener distribution. Flags are data checks, not advice: LOSS = latest net profit negative; OLD = latest report older than the newest period; PE>100, PB>15, ROE>60, YLD>12 = very high values often from a small or seasonal base.', { size: 7.6, color: C.mute });
-
-    d.newPage(true);
-    d.h1('Technicals', 'Trend and momentum from the screener. These describe past price behaviour.');
-    d.para(`Trend: ${model.trend.Uptrend} uptrend, ${model.trend.Mixed} mixed, ${model.trend.Downtrend} downtrend. RSI: ${model.rsi.Oversold} oversold (<30), ${model.rsi.Neutral} neutral, ${model.rsi.Overbought} overbought (>70), ${model.rsi['n/a']} without RSI.`, { size: 8.4 });
-    const sgn = (v, suf = '%') => (isNum(v) ? (v >= 0 ? '+' : '') + v.toFixed(1) + suf : 'n/a');
-    d.table({
-      cols: [
-        { label: 'Scrip', w: 7, get: (i) => ({ t: i.row.scrip, bold: true }) },
-        { label: 'Trend', w: 8, get: (i) => ({ t: (i.market && i.market.trend) || 'n/a', color: i.market && i.market.trend === 'Uptrend' ? C.ok : i.market && i.market.trend === 'Downtrend' ? C.bad : C.ink }) },
-        { label: 'RSI', w: 5, align: 'right', get: (i) => orNA(i.market && i.market.rsi, 1) },
-        { label: 'Zone', w: 7, get: (i) => (i.market && i.market.rsiZone) || 'n/a' },
-        { label: 'MACD', w: 6, align: 'right', get: (i) => ({ t: orNA(i.market && i.market.macd), color: isNum(i.market && i.market.macd) ? tone(i.market.macd) : C.ink }) },
-        { label: 'Stoch.', w: 5, align: 'right', get: (i) => orNA(i.market && i.market.stochastic, 1) },
-        { label: 'ADX', w: 5, align: 'right', get: (i) => orNA(i.market && i.market.adx, 1) },
-        { label: 'BETA', w: 5, align: 'right', get: (i) => orNA(i.market && i.market.beta) },
-        { label: 'vs 20D', w: 6, align: 'right', get: (i) => sgn(i.market && i.market.distSma20) },
-        { label: 'vs 50D', w: 6, align: 'right', get: (i) => sgn(i.market && i.market.distSma50) },
-        { label: '52w range pos.', w: 7, align: 'right', get: (i) => (i.market && isNum(i.market.rangePos) ? Math.round(i.market.rangePos) + '%' : 'n/a') },
-        { label: 'RS rank', w: 6, align: 'right', get: (i) => orNA(i.market && i.market.rsRank, 0) },
-        { label: 'Checks', w: 5, align: 'right', get: (i) => (i.market && isNum(i.market.trendChecks) ? i.market.trendChecks + '/5' : 'n/a') },
-      ],
-      rows: items.slice().sort((a, b) => a.row.scrip.localeCompare(b.row.scrip)), size: 7.2,
-    });
-    d.newPage(false);
-    d.h1('Price vs WACC and 52-week range', 'Largest 30 holdings by value');
-    d.bullet(model.byValue.map((r) => items.find((i) => i.row === r)).filter((i) => i && i.market && isNum(i.row.ltp)).slice(0, 30));
-  } else {
-    d.newPage(false);
-    d.h1('Fundamentals and technicals');
-    d.note('Fundamentals and technicals need screener data, which was not available. They are left out rather than estimated.', 'warn');
   }
 
-  /* ---------------------------- risk ---------------------------- */
+  /* ============================== PAGE 4: risk and scenarios ============================== */
   d.newPage(false);
-  d.h1('Risk analysis', 'Concentration, loss depth and what-if stress');
-  d.kpis([
-    { label: 'HHI', value: (R.hhi * 100).toFixed(1) }, { label: 'Effective holdings', value: R.effectiveHoldings.toFixed(2) },
-    { label: 'Top 1 / 3 / 5', value: `${PU(R.top1, 0)} / ${PU(R.top3, 0)} / ${PU(R.top5, 0)}` }, { label: 'Cost in loss', value: PU(R.pctCostInLoss, 1) },
-  ]);
-  d.h2('Loss-depth buckets');
-  d.table({
-    cols: [
-      { label: 'Bucket', w: 22, get: (b) => ({ t: b.label, bold: true }) },
-      { label: 'Scrips', w: 8, align: 'right', get: (b) => String(b.rows.length) },
-      { label: 'Cost in bucket', w: 22, align: 'right', get: (b) => Rs(b.cost) },
-      { label: 'Holdings', w: 48, wrap: true, get: (b) => (b.rows.length ? b.rows.map((r) => r.scrip).join(', ') : '-') },
-    ],
-    rows: model.lossBuckets,
-  });
-  d.h2('Rs at risk ladder (from the simulator)');
-  d.table({
-    cols: [
-      { label: 'Shock', w: 12, get: (l) => `${l.shock}%` },
-      { label: 'Value', w: 28, align: 'right', get: (l) => Rs(l.value) },
-      { label: 'Loss vs now', w: 28, align: 'right', get: (l) => ({ t: Rs(l.loss), color: l.shock < 0 ? C.bad : C.ink }) },
-      { label: 'P&L', w: 28, align: 'right', get: (l) => ({ t: RsS(l.pl), color: tone(l.pl) }) },
-    ],
-    rows: model.ladder,
-  });
-  d.h2('Rebalance helper', 'Pure arithmetic from the target weights entered on the Risk tab. Not a recommendation.');
-  if (model.rebalanceUsed) {
+  d.h1('Risk, valuation and scenarios', 'Stress, valuation, exit estimate and what it takes to break even');
+  d.cols(() => {
+    d.sec('Loss-depth buckets');
     d.table({
       cols: [
-        { label: 'Scrip', w: 10, get: (x) => ({ t: x.row.scrip, bold: true }) },
-        { label: 'Now %', w: 9, align: 'right', get: (x) => PU(x.row.weight, 2) },
-        { label: 'Target %', w: 9, align: 'right', get: (x) => (x.target ? fmtIN(x.target, 2) + '%' : '—') },
-        { label: 'Action', w: 9, get: (x) => (x.plan.valid ? x.plan.side : '—') },
-        { label: 'Units', w: 9, align: 'right', get: (x) => (x.plan.valid ? (x.plan.units > 0 ? '+' : '') + fmtIN(x.plan.units, 0) : '—') },
-        { label: 'Cash needed', w: 16, align: 'right', get: (x) => (x.plan.valid && x.plan.cash ? Rs(x.plan.cash) : '—') },
-        { label: 'Proceeds', w: 16, align: 'right', get: (x) => (x.plan.valid && x.plan.proceeds ? Rs(x.plan.proceeds) : '—') },
-      ],
-      rows: model.rebalance.filter((x) => x.target > 0),
+        { label: 'Bucket', w: 30, get: (b) => ({ t: b.label, bold: true }) },
+        { label: 'Scrips', w: 16, align: 'right', get: (b) => String(b.rows.length) },
+        { label: 'Cost', w: 34, align: 'right', get: (b) => Rs(b.cost, 0) },
+      ], rows: model.lossBuckets, size: 7.4, pad: 2.6,
     });
-  } else d.note('No target weights were entered, so there is nothing to rebalance. Enter targets on the Risk tab and download again to include this table.');
-
-  /* ---------------------------- corporate actions ---------------------------- */
-  d.newPage(false);
-  d.h1('Pending corporate actions', `Bonus units cost Rs 0. Right units are costed at Rs ${fmtIN(model.meta.rightPrice, 2)} per unit.`);
-  d.kpis([
-    { label: 'Scrips with pending units', value: String(model.actions.pendingRows.length) },
-    { label: 'Cash needed for rights', value: Rs(model.actions.cash), sub: `at Rs ${fmtIN(model.meta.rightPrice, 2)}/unit` },
-    { label: 'Bonus units added', value: N(model.actions.bonusUnits, 0) },
-    { label: 'Right units added', value: N(model.actions.rightUnits, 0) },
-  ]);
-  d.table({
-    cols: [
-      { label: 'Scrip', w: 9, get: (r) => ({ t: r.scrip, bold: true }) },
-      { label: 'Bonus', w: 7, align: 'right', get: (r) => N(r.pendingBonus, 0) },
-      { label: 'Right', w: 7, align: 'right', get: (r) => N(r.pendingRight, 0) },
-      { label: 'Qty now', w: 9, align: 'right', get: (r) => N(r.baseQty, 0) },
-      { label: 'Qty after', w: 9, align: 'right', get: (r) => N(r.adjustedQty, 0) },
-      { label: 'Cost after', w: 14, align: 'right', get: (r) => Rs(r.adjustedCost) },
-      { label: 'WACC after', w: 10, align: 'right', get: (r) => N(r.adjustedWacc) },
-      { label: 'Cash needed', w: 12, align: 'right', get: (r) => Rs(r.cashNeeded) },
-      { label: 'Ex-bonus price (est.)', w: 12, align: 'right', get: (r) => N(r.exBonusPrice) },
-    ],
-    rows: R.rows.slice().sort((a, b) => ((b.pendingBonus + b.pendingRight > 0) - (a.pendingBonus + a.pendingRight > 0)) || (a.scrip > b.scrip ? 1 : -1)),
-    size: 7.2, headSize: 6.6,
+  }, () => {
+    d.sec('Rs-at-risk ladder', 'Simulated market-wide fall');
+    d.table({
+      cols: [
+        { label: 'Shock', w: 14, get: (l) => `${l.shock}%` },
+        { label: 'Value', w: 30, align: 'right', get: (l) => Rs(l.value, 0) },
+        { label: 'P&L', w: 30, align: 'right', get: (l) => ({ t: RsS(l.pl, 0), color: tone(l.pl) }) },
+      ], rows: model.ladder, size: 7.4, pad: 2.6,
+    });
   });
 
-  /* ---------------------------- scenarios ---------------------------- */
-  d.newPage(false);
-  d.h1('Scenarios, break-even and exit estimate');
-  const S = model.scenario;
-  d.h2('What-if simulator', `Market shock ${S.shock}%${S.overrideCount ? `, ${S.overrideCount} per-scrip price override(s)` : ''} (as set on the Scenarios tab)`);
-  const dv = S.sim.totalCurrentValue - R.totalCurrentValue, dp = S.sim.totalPL - R.totalPL;
-  d.kpis([
-    { label: 'Simulated value', value: CRs(S.sim.totalCurrentValue), sub: 'change ' + (dv >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(dv)) },
-    { label: 'Simulated P&L', value: (S.sim.totalPL >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(S.sim.totalPL)), sub: 'change ' + (dp >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(dp)), color: tone(S.sim.totalPL) },
-    { label: 'P&L %', value: PS(S.sim.plPct, 2), color: tone(S.sim.plPct) },
-    { label: 'Health score', value: `${S.simHealth.score}/100`, sub: (S.simHealth.score - HS.score >= 0 ? '+' : '') + (S.simHealth.score - HS.score) + ' vs now' },
-  ]);
-  if (S.overrideCount) {
-    d.para('Price overrides: ' + Object.entries(S.overrides).map(([k, v]) => `${k} at Rs ${fmtIN(v, 2)}`).join(', ') + '.', { size: 8.2, color: C.mute });
-  }
-  d.h2('Break-even, recovery and averaging', 'Break-even is the adjusted WACC. "Gain needed" is the rise from LTP to that price.');
-  const anyAvg = model.averagingRows.some((x) => x.plan.valid);
-  d.table({
-    cols: [
-      { label: 'Scrip', w: 9, get: (x) => ({ t: x.row.scrip, bold: true }) },
-      { label: 'LTP', w: 9, align: 'right', get: (x) => N(x.row.ltp) },
-      { label: 'Break-even', w: 11, align: 'right', get: (x) => N(x.row.breakEven) },
-      { label: 'Gain needed', w: 11, align: 'right', get: (x) => ({ t: PS(x.need), color: isNum(x.need) ? (x.need > 0 ? C.bad : C.ok) : C.ink }) },
-      ...(anyAvg ? [
-        { label: 'Add qty', w: 8, align: 'right', get: (x) => (x.plan.valid ? N(x.av.qty, 0) : '—') },
-        { label: 'At price', w: 9, align: 'right', get: (x) => (x.plan.valid ? N(x.av.price) : '—') },
-        { label: 'New WACC', w: 10, align: 'right', get: (x) => (x.plan.valid ? N(x.plan.newWacc) : '—') },
-        { label: 'New break-even', w: 11, align: 'right', get: (x) => (x.plan.valid ? N(x.plan.breakEven) : '—') },
-        { label: 'Cash', w: 12, align: 'right', get: (x) => (x.plan.valid ? Rs(x.plan.cash) : '—') },
-      ] : []),
-    ],
-    rows: model.averagingRows, size: 7.4,
-  });
-  if (!anyAvg) d.para('No averaging quantities were entered on the Scenarios tab, so only break-even and gain needed are shown.', { size: 7.8, color: C.mute });
+  d.sec('Valuation and income', hasMarket ? `Weighted by your portfolio value. Screener data as of ${info.date || 'n/a'}; ${info.coverage.matched.length} of ${info.coverage.total} holdings matched.` : undefined);
+  if (model.valuation) {
+    const V = model.valuation;
+    d.kpis([
+      { label: 'Weighted P/E', value: orNA(V.pe), sub: V.pe < 0 ? 'negative: loss-making holdings' : 'annualised' },
+      { label: 'Weighted P/B', value: orNA(V.pb), sub: 'price to book' },
+      { label: 'Weighted ROE', value: orNA(V.roe, 2, '%'), sub: 'annualised' },
+      { label: 'Est. annual dividend', value: Rs(V.divIncome, 0), sub: R.totalCost > 0 ? 'yield on cost ' + PU((V.divIncome / R.totalCost) * 100, 2) : 'value x dividend yield' },
+    ], 4, 44);
+  } else d.note('Valuation needs screener data, which was not available. Nothing is estimated.', 'warn');
 
-  d.h2('Net if sold today (estimate)', 'Includes broker commission, NEPSE fee, DP charge and capital gains tax using the fee settings below');
+  d.sec('Net if sold today (estimate)', 'Commission, NEPSE fee, DP charge and capital gains tax at the fee settings on the Scenarios tab');
   const T = model.sellTotal;
   d.kpis([
-    { label: 'Sale value', value: Rs(T.value) }, { label: 'Charges', value: Rs(T.charges) },
-    { label: 'Capital gains tax', value: Rs(T.cgt) },
-    { label: 'Net proceeds', value: Rs(T.net), sub: 'net P&L ' + (T.net - T.cost >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(T.net - T.cost)), color: tone(T.net - T.cost) },
-  ]);
-  d.table({
-    cols: [
-      { label: 'Scrip', w: 9, get: (x) => ({ t: x.row.scrip, bold: true }) },
-      { label: 'Value', w: 15, align: 'right', get: (x) => Rs(x.est.value) },
-      { label: 'Commission', w: 12, align: 'right', get: (x) => Rs(x.est.commission) },
-      { label: 'NEPSE fee', w: 11, align: 'right', get: (x) => Rs(x.est.nepseFee) },
-      { label: 'DP', w: 8, align: 'right', get: (x) => Rs(x.est.dp) },
-      { label: 'Tax', w: 12, align: 'right', get: (x) => Rs(x.est.cgt) },
-      { label: 'Net', w: 15, align: 'right', get: (x) => Rs(x.est.net) },
-      { label: 'Held > 1y', w: 8, align: 'center', get: (x) => (x.est.heldLong ? 'Yes' : 'No') },
-    ],
-    rows: model.sellRows, size: 7.2,
-  });
-  const F = model.fees;
-  d.para(`Fee settings used: NEPSE fee ${fmtIN(F.nepseFeeRate * 100, 4)}%; DP charge Rs ${fmtIN(F.dpCharge, 0)} per scrip; minimum commission Rs ${fmtIN(F.minCommission, 0)}; `
-    + `capital gains tax ${fmtIN(F.cgtShort * 100, 2)}% (held 365 days or less) and ${fmtIN(F.cgtLong * 100, 2)}% (held over 365 days, resident individual). `
-    + 'Commission tiers: ' + F.commissionTiers.map((t) => (isFinite(t.upTo) ? 'up to Rs ' + fmtIN(t.upTo, 0) : 'above') + ' ' + fmtIN(t.rate * 100, 2) + '%').join('; ') + '. '
-    + `Rates as set on the Scenarios tab (commission schedule dated ${F.feeSourceDate || 'n/a'}, tax notice dated ${F.cgtSourceDate || 'n/a'}); confirm with your broker.`, { size: 7.4, color: C.mute });
+    { label: 'Sale value', value: Rs(T.value, 0) },
+    { label: 'Charges + tax', value: Rs(T.charges + T.cgt, 0), sub: `tax ${Rs(T.cgt, 0)}` },
+    { label: 'Net proceeds', value: Rs(T.net, 0) },
+    { label: 'Net P&L after exit', value: RsS(T.net - T.cost, 0), color: tone(T.net - T.cost), sub: 'vs total cost' },
+  ], 4, 44);
 
-  /* ---------------------------- compare ---------------------------- */
-  d.newPage(false);
-  d.h1('Snapshot comparison');
-  if (!model.compare) {
-    d.note('No earlier MeroShare snapshot was uploaded, so there is nothing to compare. Upload one on the Compare tab and download the report again to include it.');
-  } else {
-    const K = model.compare;
-    d.kpis([
-      { label: 'New scrips', value: String(K.newCount) }, { label: 'Exited scrips', value: String(K.exitCount) },
-      { label: 'Quantity changed', value: String(K.qtyChanged) }, { label: 'Value change', value: Rs(K.valueChange) },
-    ]);
-    d.para('Values use the current file\'s LTP for both snapshots, so the change isolates quantity changes.', { size: 8, color: C.mute });
-    d.table({
-      cols: [
-        { label: 'Scrip', w: 10, get: (r) => ({ t: r.sym, bold: true }) },
-        { label: 'Qty then', w: 10, align: 'right', get: (r) => N(r.prevQty, 0) },
-        { label: 'Qty now', w: 10, align: 'right', get: (r) => N(r.nowQty, 0) },
-        { label: 'Chg qty', w: 10, align: 'right', get: (r) => (r.nowQty - r.prevQty > 0 ? '+' : '') + N(r.nowQty - r.prevQty, 0) },
-        { label: 'Value then', w: 15, align: 'right', get: (r) => Rs(r.prevVal) },
-        { label: 'Value now', w: 15, align: 'right', get: (r) => Rs(r.nowVal) },
-        { label: 'Chg value', w: 15, align: 'right', get: (r) => ({ t: RsS(r.deltaVal), color: tone(r.deltaVal) }) },
-      ],
-      rows: K.rows,
-    });
+  const S = model.scenario;
+  if (S.shock !== 0 || S.overrideCount) {
+    d.para(`Simulator (as set on the Scenarios tab): market shock ${S.shock}%${S.overrideCount ? `, ${S.overrideCount} price override(s)` : ''} gives value ${Rs(S.sim.totalCurrentValue, 0)}, P&L ${RsS(S.sim.totalPL, 0)} (${PS(S.sim.plPct)}), health ${S.simHealth.score}/100.`, { size: 7.6, gapAfter: 4 });
   }
 
-  /* ---------------------------- data quality ---------------------------- */
-  d.h2('Data quality');
-  const dq = [];
-  dq.push(`Scrips with cost and price: ${R.rows.length - R.missingWacc.length - R.ltpMissing.length} of ${R.rows.length} (${PU(R.dataCompleteness, 1)} complete).`);
-  if (R.missingWacc.length) dq.push(`No WACC (cost and P&L excluded): ${R.missingWacc.map((r) => r.scrip).join(', ')}.`);
+  const need = model.averagingRows.filter((x) => isNum(x.need) && x.need > 0).sort((a, b) => b.need - a.need);
+  const pend = model.actions.pendingRows;
+  d.cols(() => {
+    d.sec('Break-even: holdings below WACC', 'Gain needed = rise from LTP to adjusted WACC');
+    d.table({
+      cols: [
+        { label: 'Scrip', w: 14, get: (x) => ({ t: x.row.scrip, bold: true }) },
+        { label: 'LTP', w: 18, align: 'right', get: (x) => N(x.row.ltp) },
+        { label: 'Break-even', w: 20, align: 'right', get: (x) => N(x.row.breakEven) },
+        { label: 'Gain needed', w: 18, align: 'right', get: (x) => ({ t: PS(x.need), color: C.bad }) },
+      ], rows: need.slice(0, 6), size: 7.3, pad: 2.4, empty: 'No holding is below its WACC.',
+    });
+    if (need.length > 6) d.para(`+${need.length - 6} more on the Scenarios tab.`, { size: 6.8, color: C.mute, gapAfter: 2 });
+  }, () => {
+    d.sec('Pending bonus and right units', `Rights costed at Rs ${fmtIN(model.meta.rightPrice, 2)} per unit`);
+    if (!pend.length) d.para('No pending bonus or right units in the uploaded files.', { size: 7.6, color: C.mute });
+    else {
+      d.table({
+        cols: [
+          { label: 'Scrip', w: 14, get: (r) => ({ t: r.scrip, bold: true }) },
+          { label: 'Bonus', w: 12, align: 'right', get: (r) => N(r.pendingBonus, 0) },
+          { label: 'Right', w: 12, align: 'right', get: (r) => N(r.pendingRight, 0) },
+          { label: 'Adj. WACC', w: 18, align: 'right', get: (r) => N(r.adjustedWacc) },
+          { label: 'Cash', w: 18, align: 'right', get: (r) => Rs(r.cashNeeded, 0) },
+        ], rows: pend.slice(0, 6), size: 7.3, pad: 2.4,
+      });
+      d.para(`Cash needed for rights: ${Rs(model.actions.cash, 0)}.${pend.length > 6 ? ` +${pend.length - 6} more on the Actions tab.` : ''}`, { size: 6.8, color: C.mute, gapAfter: 2 });
+    }
+  });
+
+  if (model.rebalanceUsed && d.room(90)) {
+    d.sec('Rebalance helper', 'Arithmetic from the target weights you entered. Not a recommendation.');
+    d.table({
+      cols: [
+        { label: 'Scrip', w: 12, get: (x) => ({ t: x.row.scrip, bold: true }) },
+        { label: 'Now %', w: 10, align: 'right', get: (x) => PU(x.row.weight, 2) },
+        { label: 'Target %', w: 10, align: 'right', get: (x) => fmtIN(x.target, 2) + '%' },
+        { label: 'Action', w: 10, get: (x) => (x.plan.valid ? x.plan.side : '—') },
+        { label: 'Units', w: 10, align: 'right', get: (x) => (x.plan.valid ? (x.plan.units > 0 ? '+' : '') + fmtIN(x.plan.units, 0) : '—') },
+        { label: 'Cash / proceeds', w: 20, align: 'right', get: (x) => (x.plan.valid ? Rs(x.plan.cash || x.plan.proceeds || 0, 0) : '—') },
+      ], rows: model.rebalance.filter((x) => x.target > 0).slice(0, 6), size: 7.3, pad: 2.4,
+    });
+  }
+  const avgRows = model.averagingRows.filter((x) => x.plan.valid);
+  if (avgRows.length && d.room(80)) {
+    d.sec('Averaging plan', 'Quantities and prices you entered on the Scenarios tab');
+    d.table({
+      cols: [
+        { label: 'Scrip', w: 12, get: (x) => ({ t: x.row.scrip, bold: true }) },
+        { label: 'Add qty', w: 12, align: 'right', get: (x) => N(x.av.qty, 0) },
+        { label: 'At price', w: 12, align: 'right', get: (x) => N(x.av.price) },
+        { label: 'New WACC', w: 14, align: 'right', get: (x) => N(x.plan.newWacc) },
+        { label: 'New break-even', w: 16, align: 'right', get: (x) => N(x.plan.breakEven) },
+        { label: 'Cash', w: 16, align: 'right', get: (x) => Rs(x.plan.cash, 0) },
+      ], rows: avgRows.slice(0, 5), size: 7.3, pad: 2.4,
+    });
+  }
+  if (model.compare && d.room(50)) {
+    const K = model.compare;
+    d.sec('Snapshot comparison');
+    d.para(`Against the earlier snapshot: ${K.newCount} new scrip(s), ${K.exitCount} exited, ${K.qtyChanged} with a quantity change; value change at current prices ${Rs(K.valueChange, 0)}. Details are on the Compare tab.`, { size: 7.6 });
+  }
+
+  if (hasMarket && d.room(160)) {
+    const withPe = items.filter((i) => i.market && isNum(i.market.peAnnual) && i.market.peAnnual > 0 && isNum(i.market.roeAnnual));
+    if (withPe.length) {
+      d.scatter(withPe.map((i) => ({ label: i.row.scrip, x: i.market.peAnnual, y: i.market.roeAnnual, value: i.row.currentValue || 0, color: C[SIG(i)] })),
+        { title: 'Valuation map: P/E vs ROE (bubble = position value)', xLabel: 'P/E (annualised)', yLabel: 'ROE %', zeroX: false, zeroY: true, h: Math.min(170, Math.max(130, d.limit - d.y - 22)) });
+    }
+  }
+  if (hasMarket && d.room(120)) {
+    const maxRows = Math.min(10, Math.floor((d.limit - d.y - 40) / 22));
+    const list = model.byValue.map((r) => itemOf.get(r)).filter((i) => i && i.market && isNum(i.row.ltp)).slice(0, maxRows);
+    if (list.length >= 3) d.bullet(list, { title: 'Price vs WACC and 52-week range (largest holdings)' });
+  }
+
+  /* ============================== PAGE 5: observations, method, disclaimer ============================== */
+  d.newPage(false);
+  d.h1('Observations, method and disclaimer', 'Plain rule-based facts, how every number is made, and the limits of this report');
+  d.sec('Observations for review', 'Rule-based facts about the uploaded files. Not advice.');
+  if (model.insights.length) d.bullets(model.insights.slice(0, 9).map((l) => (l.scrip ? l.scrip : '') + l.text), { size: 7.8 });
+  else d.para('No rule-based observations yet.', { size: 7.8, color: C.mute });
+
+  d.sec('Data quality');
+  const dq = [`Scrips with cost and price: ${R.rows.length - R.missingWacc.length - R.ltpMissing.length} of ${R.rows.length} (${PU(R.dataCompleteness, 1)} complete).`];
+  if (R.missingWacc.length) dq.push(`No WACC (cost and P&L left out): ${R.missingWacc.map((r) => r.scrip).join(', ')}.`);
   if (R.ltpMissing.length) dq.push(`No usable price: ${R.ltpMissing.map((r) => r.scrip).join(', ')}.`);
   if (model.meta.waccOnly && model.meta.waccOnly.length) dq.push(`In the WACC file but not in current holdings: ${model.meta.waccOnly.join(', ')}.`);
-  if (!R.prevCloseFlagged.length) dq.push('All previous-close values passed the 10% circuit check.');
-  d.bullets(dq);
-  if (R.prevCloseFlagged.length) {
-    d.para('These rows have a previous-close value implying a move beyond the 10% circuit. They are excluded from the day-change total.', { size: 8, color: C.mute });
-    d.table({
-      cols: [
-        { label: 'Scrip', w: 12, get: (r) => ({ t: r.scrip, bold: true }) },
-        { label: 'LTP', w: 14, align: 'right', get: (r) => N(r.ltp) },
-        { label: 'Previous close used', w: 20, align: 'right', get: (r) => N(r.prevClosePrice) },
-        { label: 'Issue', w: 54, wrap: true, get: (r) => r.prevCloseIssue },
-      ],
-      rows: R.prevCloseFlagged,
-    });
-  }
+  if (R.prevCloseFlagged.length) dq.push(`Previous close looks wrong for ${R.prevCloseFlagged.length} scrip(s) (${R.prevCloseFlagged.map((r) => r.scrip + ': ' + r.prevCloseIssue).join('; ')}). They are left out of the day change. Fix the mapping on the Overview tab.`);
+  else dq.push('All previous-close values passed the 10% circuit check.');
+  d.bullets(dq, { size: 7.6 });
+  if (model.sectorsTagged) d.para('Sector split (your tags): ' + model.sectors.map((x) => `${x.label} ${PU((x.value / R.totalCurrentValue) * 100, 1)}`).join(', ') + '.', { size: 7.6 });
+  else d.para('Sector split: not available. The screener export has no sector column and no sectors were tagged, so nothing is guessed. Tag sectors in the app and download again to include it.', { size: 7.6, color: C.mute });
 
-  /* ---------------------------- method ---------------------------- */
-  d.newPage(false);
-  d.h1('Method and limitations', 'How every number in this report is produced');
-  d.h2('How this was calculated');
-  d.bullets(model.calcNotes, { size: 8.6 });
-  d.h2('Limitations');
-  d.bullets([
-    'Signals are rule-based scores from four evidence blocks; every rule is listed below.',
-    'The screener export has no sector column, no daily price series and no volatility/beta beyond BETA, so sector exposure appears only if you tag sectors yourself, and no sparklines are drawn.',
-    'P/E and P/B comparisons use the screener distribution, not an analyst fair value.',
-    'Portfolio data lives in your browser memory only and is cleared when you refresh. It appears in no URL and no network request; this PDF was assembled on your own device.',
-    'Capital gains tax and charges are estimates from the fee settings shown on the Scenarios tab. Check actual rates with your broker.',
-  ], { size: 8.6 });
-  d.h2('Signal rules');
-  d.table({
-    cols: [
-      { label: 'Block', w: 19, get: (r) => ({ t: r[0], bold: true }) },
-      { label: 'Rule', w: 59, wrap: true, get: (r) => r[1] },
-      { label: 'Source', w: 22, wrap: true, get: (r) => r[2] },
-    ],
-    rows: model.signalRules, size: 7.2, maxLines: 4,
-  });
-  d.h2('Trend and screener rules');
-  d.table({
-    cols: [
-      { label: 'Group', w: 12, get: (r) => ({ t: r[0], bold: true }) },
-      { label: 'Item', w: 16, get: (r) => r[1] },
-      { label: 'Rule', w: 48, wrap: true, get: (r) => r[2] },
-      { label: 'Source', w: 24, wrap: true, get: (r) => r[3] },
-    ],
-    rows: model.trendRules, size: 7.2, maxLines: 4,
-  });
+  d.sec('How this was calculated');
+  d.bullets(model.calcNotes, { size: 7.2 });
+  d.sec('Health score and signal rules (summary)');
+  Object.entries(HS.rules).forEach(([k, t]) => d.para(`${k}: ${t}`, { size: 6.7, color: C.mute, gapAfter: 0.5 }));
+  d.gap(2);
+  const grouped = new Map();
+  model.signalRules.forEach((r) => grouped.set(r[0], (grouped.get(r[0]) || []).concat(r[1])));
+  grouped.forEach((rules, k) => d.para(`${k}: ${rules.join('; ')}.`, { size: 6.6, color: C.mute, gapAfter: 1.2 }));
+  d.para('The full rule tables with sources are on the Signals tab of the website.', { size: 6.6, color: C.mute, gapAfter: 3 });
 
-  /* ---------------------------- disclaimer ---------------------------- */
-  d.newPage(false, 'disclaimer');
-  d.h1('Important notice and disclaimer');
-  d.para('This report was generated in your web browser by the Portfolio Review tool on binjalhalwai.com.np (Binjal Hub) from the files you uploaded. It is provided for information and general educational purposes only.', { size: 9.4 });
-  d.bullets([
-    'It is not investment, financial, tax or legal advice, a research report, or an offer or solicitation to buy or sell any security. Signals such as Hold, Watch and Sell are mechanical, rule-based scores, not recommendations.',
-    'Figures depend entirely on the quality of the CSV files you supplied (quantities, WACC, prices) and on the screener snapshot dated ' + (info.date || 'n/a') + '. Errors or stale data in those inputs will carry into this report. Verify against your broker, DP and MeroShare statements before acting.',
-    'Past performance and technical indicators do not predict future results. Share prices can fall as well as rise and you can lose some or all of your investment.',
-    'Estimates such as ex-bonus prices, sale charges and capital gains tax use simplified assumptions and may differ from actual amounts.',
-    'Binjal Hub and its author do not guarantee the accuracy, completeness or timeliness of the information and accept no liability for loss arising from use of this report.',
-    'Privacy: your files are processed only on your device. This report contains your holdings, so store and share it carefully.',
-    'Consult a licensed adviser, and refer to SEBON, NRB and NEPSE notices, for guidance specific to your circumstances.',
-  ], { size: 9 });
-  d.gap(10);
-  d.line(d.x0, d.y, d.x1, d.y, C.rule, 0.8);
-  d.gap(8);
-  d.txt(`Binjal Hub  -  binjalhalwai.com.np  -  Report generated ${stamp(when)}`, d.x0, d.y, { size: 8.4, color: C.mute });
+  const dis = [
+    'Informational and educational only. This is not investment, financial, tax or legal advice, research, or an offer to buy or sell any security. Hold, Watch and Sell are mechanical, rule-based scores, not recommendations.',
+    `Results depend entirely on the files you uploaded and on the screener snapshot dated ${info.date || 'n/a'}. Errors or stale data carry into this report. Verify against your broker, DP and MeroShare statements before acting.`,
+    'Past performance and technical indicators do not predict future results. Share prices can fall as well as rise.',
+    'Ex-bonus prices, sale charges and capital gains tax are estimates from simplified assumptions. Binjal Hub gives no guarantee of accuracy or completeness and accepts no liability for loss from using this report.',
+    'Privacy: your files were processed only on your device and nothing was uploaded. This report contains your holdings, so store and share it carefully. For advice specific to you, consult a licensed adviser and refer to SEBON, NRB and NEPSE notices.',
+  ];
+  const dl = dis.map((t) => d.wrap(t, d.cw - 24, 7.2));
+  const dh = dl.reduce((s, l) => s + l.length * 9.6 + 3, 0) + 30;
+  const dy = Math.min(d.y + 4, d.limit - dh);
+  d.rect(d.x0, dy, d.cw, dh, { fill: C.zebra, stroke: C.rule });
+  d.rect(d.x0, dy, 3, dh, { fill: C.warn });
+  d.txt('IMPORTANT NOTICE AND DISCLAIMER', d.x0 + 12, dy + 8, { size: 8, font: 'b', color: C.warn });
+  let yy = dy + 22;
+  dl.forEach((lines) => { lines.forEach((ln, k) => { d.txt((k === 0 ? '- ' : '  ') + ln, d.x0 + 12, yy, { size: 7.2 }); yy += 9.6; }); yy += 3; });
+  d.y = dy + dh + 4;
 
-  /* ---------------------------- header / footer pass ---------------------------- */
+  /* ---------------------------- header / footer ---------------------------- */
   const total = d.pages.length;
   d.pages.forEach((pg, idx) => {
-    if (pg.kind === 'cover') return;
     d.page = pg.page; d.W = pg.W; d.H = pg.H;
-    d.rrect(d.M, 20, 17, 17, 4, { fill: C.olive2 });
-    d.txt('BH', d.M + 8.5, 25.2, { size: 7.4, font: 'b', color: C.white, align: 'center' });
-    d.txt('BINJAL HUB', d.M + 24, 22, { size: 8.4, font: 'b', color: C.ink });
-    d.txt('Portfolio Review Report', d.M + 24, 31.5, { size: 6.8, color: C.mute });
-    d.txt(longDate(when), pg.W - d.M, 25, { size: 7.6, color: C.mute, align: 'right' });
-    d.line(d.M, 44, pg.W - d.M, 44, C.rule, 0.7);
+    if (pg.kind !== 'first') {
+      d.rrect(d.M, 18, 17, 17, 4, { fill: C.olive2 });
+      d.txt('BH', d.M + 8.5, 23.2, { size: 7.4, font: 'b', color: C.white, align: 'center' });
+      d.txt('BINJAL HUB', d.M + 24, 20, { size: 8.4, font: 'b', color: C.ink });
+      d.txt('Portfolio Review Report', d.M + 24, 29.5, { size: 6.8, color: C.mute });
+      d.txt(longDate(when), pg.W - d.M, 23, { size: 7.6, color: C.mute, align: 'right' });
+      d.line(d.M, 42, pg.W - d.M, 42, C.rule, 0.7);
+    }
     d.line(d.M, pg.H - 30, pg.W - d.M, pg.H - 30, C.rule, 0.7);
     d.txt('Informational only. Not investment advice. Generated in your browser; no data was uploaded.', d.M, pg.H - 24, { size: 6.8, color: C.mute });
     d.txt(`Page ${idx + 1} of ${total}`, pg.W - d.M, pg.H - 24, { size: 7.4, font: 'b', color: C.ink, align: 'right' });
