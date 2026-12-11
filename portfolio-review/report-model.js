@@ -146,6 +146,7 @@ export const CALC_NOTES = Object.freeze([
   'Unrealized P&L = value − adjusted cost. Return contribution = scrip P&L ÷ total cost.',
   'Day change = adjusted quantity × (LTP − previous close price). Rows implying a move beyond 10% are excluded.',
   'HHI = sum of squared portfolio weights; effective holdings = 1 ÷ HHI.',
+  'Total portfolio value = market value of holdings + bank balance. The bank balance is typed in on the page (not read from your files). Weights, concentration, P&L and the health score use holdings only.',
   'Ex-bonus price is an estimate: LTP × quantity ÷ (quantity + bonus). The market price adjusts at book close.',
 ]);
 
@@ -157,16 +158,17 @@ export function buildReportModel(input) {
   const {
     result, health, items, summary, info, cov, files, thresholds, signalSettings, rightPrice,
     fees, targetWeights, averaging, overrides, shock, deps, snapshot, holdings, generatedAt,
-    getTag, getMarket, signalMeta, signalRules, trendRules, signalDisclaimer, signalPreset, waccOnly,
+    getTag, getMarket, signalMeta, signalRules, trendRules, signalDisclaimer, signalPreset, waccOnly, bankBalance = 0,
   } = input;
   const rows = result.rows;
   const byValue = rows.slice().sort((a, b) => (b.currentValue || 0) - (a.currentValue || 0));
   const sectors = sectorExposure(rows, getTag, getMarket);
   const sectorsTagged = sectors.some((s) => s.label !== 'Untagged');
 
+  const bank = isNum(bankBalance) && bankBalance > 0 ? bankBalance : 0;
   const ladder = [0, -10, -20, -30].map((s) => {
     const r = deps.simulate(s, {});
-    return { shock: s, value: r.totalCurrentValue, loss: r.totalCurrentValue - result.totalCurrentValue, pl: r.totalPL };
+    return { shock: s, value: r.totalCurrentValue, total: r.totalCurrentValue + bank, loss: r.totalCurrentValue - result.totalCurrentValue, pl: r.totalPL };
   });
   const sim = deps.simulate(shock, overrides);
   const simHealth = deps.healthOf(sim);
@@ -194,6 +196,7 @@ export function buildReportModel(input) {
       screener: { ...info, coverage: cov },
     },
     result, health, rows, byValue, items, summary,
+    bank: { balance: bank, market: result.totalCurrentValue, total: result.totalCurrentValue + bank, pct: result.totalCurrentValue + bank > 0 ? (bank / (result.totalCurrentValue + bank)) * 100 : 0 },
     attention: attentionEntries(items, signalSettings),
     trend: trendCounts(items), rsi: rsiZones(items),
     gainers: rows.filter((r) => isNum(r.pl) && r.pl > 0).sort((a, b) => b.pl - a.pl).slice(0, 5),

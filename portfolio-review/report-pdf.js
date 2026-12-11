@@ -561,19 +561,21 @@ export async function generateReport(model, PDFLib) {
   d.y = 128;
 
   const withCost = R.rows.filter((r) => r.adjustedCost != null).length;
+  const BK = model.bank;
   d.kpis([
-    { label: 'Portfolio value', value: CRs(R.totalCurrentValue), sub: `Rs ${fmtIN(R.totalCurrentValue, 2)}` },
+    { label: 'Total portfolio value', value: CRs(BK.total), sub: 'holdings + bank balance', accent: C.olive },
+    { label: 'Market value (holdings)', value: CRs(R.totalCurrentValue), sub: `${R.scripCount} scrips` },
+    { label: 'Bank balance', value: CRs(BK.balance), sub: BK.balance > 0 ? `${PU(BK.pct, 1)} of total` : 'not entered' },
     { label: 'Total investment', value: CRs(R.totalCost), sub: `${withCost} scrips with cost` },
+  ], 4, 46);
+  d.kpis([
     { label: 'Unrealized P&L', value: (R.totalPL >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(R.totalPL)), sub: PS(R.plPct), color: tone(R.totalPL), accent: tone(R.totalPL) },
     { label: 'Day change', value: (R.totalDayChange >= 0 ? '+' : '-') + 'Rs ' + compact(Math.abs(R.totalDayChange)), sub: PS(R.dayChangePct), color: tone(R.totalDayChange), accent: tone(R.totalDayChange) },
-  ], 4, 46);
-  d.kpis([
     { label: 'Health score', value: `${HS.score}/100`, sub: 'rule-based, not a rating' },
     { label: 'Scrips', value: String(R.scripCount), sub: `${R.profitCount} profit / ${R.lossCount} loss` },
-    { label: 'Effective holdings', value: R.effectiveHoldings.toFixed(2), sub: `top holding ${PU(R.top1, 1)}` },
-    hasMarket ? { label: 'Value in downtrend', value: PU(SUM.downtrendPct, 1), sub: 'share of portfolio value' }
-      : { label: 'Data completeness', value: PU(R.dataCompleteness, 1), sub: 'cost and LTP present' },
   ], 4, 46);
+  d.note(`Total portfolio value Rs ${fmtIN(BK.total, 2)} = market value of holdings Rs ${fmtIN(BK.market, 2)} + bank balance Rs ${fmtIN(BK.balance, 2)}`
+    + (BK.balance > 0 ? '.' : ' (no bank balance was entered). Weights, P&L and the health score use holdings only.'), 'info');
 
   const sumValues = R.rows.reduce((s, r) => s + (isNum(r.currentValue) ? r.currentValue : 0), 0);
   d.note(R.reconciliation
@@ -659,7 +661,8 @@ export async function generateReport(model, PDFLib) {
   /* ============================== PAGE 2: allocation ============================== */
   d.newPage(false);
   d.h1('Allocation and performance', 'Where the money sits and how each holding is doing');
-  d.treemap(model.byValue.slice(0, 18).map((r, i) => ({ label: r.scrip, value: r.currentValue, color: PALETTE[i % PALETTE.length] })), { title: 'By value (largest 18)', h: 150 });
+  if (BK.balance > 0) d.stacked([{ label: 'Holdings', value: BK.market, color: C.olive }, { label: 'Bank balance', value: BK.balance, color: '#2f6f73' }], { title: `Total portfolio ${CRs(BK.total)}: holdings vs bank balance` });
+  d.treemap(model.byValue.slice(0, 18).map((r, i) => ({ label: r.scrip, value: r.currentValue, color: PALETTE[i % PALETTE.length] })), { title: 'Holdings by value (largest 18)', h: BK.balance > 0 ? 138 : 150 });
 
   const top8 = model.byValue.slice(0, 8);
   const restV = model.byValue.slice(8).reduce((s, r) => s + (isNum(r.currentValue) ? r.currentValue : 0), 0);
@@ -751,13 +754,14 @@ export async function generateReport(model, PDFLib) {
       ], rows: model.lossBuckets, size: 7.4, pad: 2.6,
     });
   }, () => {
-    d.sec('Rs-at-risk ladder', 'Simulated market-wide fall');
+    d.sec('Rs-at-risk ladder', BK.balance > 0 ? 'Simulated fall in holdings; bank balance unchanged' : 'Simulated market-wide fall');
     d.table({
       cols: [
-        { label: 'Shock', w: 14, get: (l) => `${l.shock}%` },
-        { label: 'Value', w: 30, align: 'right', get: (l) => Rs(l.value, 0) },
-        { label: 'P&L', w: 30, align: 'right', get: (l) => ({ t: RsS(l.pl, 0), color: tone(l.pl) }) },
-      ], rows: model.ladder, size: 7.4, pad: 2.6,
+        { label: 'Shock', w: 12, get: (l) => `${l.shock}%` },
+        { label: 'Holdings', w: 26, align: 'right', get: (l) => Rs(l.value, 0) },
+        ...(BK.balance > 0 ? [{ label: 'Total + bank', w: 26, align: 'right', get: (l) => Rs(l.total, 0) }] : []),
+        { label: 'P&L', w: 26, align: 'right', get: (l) => ({ t: RsS(l.pl, 0), color: tone(l.pl) }) },
+      ], rows: model.ladder, size: 7.2, pad: 2.6,
     });
   });
 
@@ -781,6 +785,7 @@ export async function generateReport(model, PDFLib) {
     { label: 'Net P&L after exit', value: RsS(T.net - T.cost, 0), color: tone(T.net - T.cost), sub: 'vs total cost' },
   ], 4, 44);
 
+  if (BK.balance > 0) d.para(`With your bank balance of ${Rs(BK.balance, 0)}, total cash if every holding were sold today would be about ${Rs(T.net + BK.balance, 0)}.`, { size: 7.6, gapAfter: 9 });
   const S = model.scenario;
   if (S.shock !== 0 || S.overrideCount) {
     d.para(`Simulator (as set on the Scenarios tab): market shock ${S.shock}%${S.overrideCount ? `, ${S.overrideCount} price override(s)` : ''} gives value ${Rs(S.sim.totalCurrentValue, 0)}, P&L ${RsS(S.sim.totalPL, 0)} (${PS(S.sim.plPct)}), health ${S.simHealth.score}/100.`, { size: 7.6, gapAfter: 4 });

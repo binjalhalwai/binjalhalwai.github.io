@@ -37,6 +37,7 @@ const state = {
   holdings: [], wacc: [], snapshot: [],
   merged: [],
   rightPrice: 100,
+  bankBalance: 0,           // typed in by the user; part of Total Portfolio Value
   waccMissingManual: {},
   manualScrips: [],
   mappingMode: { holdings: false, wacc: false, snapshot: false },
@@ -273,6 +274,38 @@ function currentResult() {
 /* ---------- generic UI bits ---------- */
 const app = () => document.getElementById('app');
 
+/* ---------- bank balance (Total portfolio value = market value + bank balance) ---------- */
+function bankInput() {
+  return h('input', {
+    type: 'number', min: '0', step: 'any', inputmode: 'decimal', placeholder: state.mask ? MASK : '0',
+    value: state.mask ? '' : (state.bankBalance || ''),
+    onchange: (e) => { const v = num(e.target.value); state.bankBalance = (Number.isFinite(v) && v >= 0) ? v : 0; render(); },
+  });
+}
+function bankPanel(result) {
+  const bank = state.bankBalance || 0, mv = result.totalCurrentValue || 0, total = mv + bank;
+  const cashPct = total > 0 ? (bank / total) * 100 : 0;
+  const W = 720, wStock = total > 0 ? (mv / total) * W : W;
+  let svg = `<rect x="0" y="8" width="${Math.max(1, wStock).toFixed(1)}" height="24" fill="#4d5b2a" fill-opacity=".85"><title>Holdings: ${pct(100 - cashPct, 1, false)} of total</title></rect>`;
+  if (wStock > 110) svg += `<text x="${(wStock / 2).toFixed(1)}" y="25" text-anchor="middle" font-size="10" fill="#fff">Holdings ${Math.round(100 - cashPct)}%</text>`;
+  if (bank > 0) {
+    const wBank = W - wStock;
+    svg += `<rect x="${wStock.toFixed(1)}" y="8" width="${Math.max(1, wBank).toFixed(1)}" height="24" fill="#2f6f73" fill-opacity=".85"><title>Bank balance: ${pct(cashPct, 1, false)} of total</title></rect>`;
+    if (wBank > 110) svg += `<text x="${(wStock + wBank / 2).toFixed(1)}" y="25" text-anchor="middle" font-size="10" fill="#fff">Bank ${Math.round(cashPct)}%</text>`;
+  }
+  return panel('Total portfolio value',
+    h('div', { class: 'pr-stats pr-stats4' },
+      stat('Market value (holdings)', CM(mv), result.scripCount + ' scrips'),
+      stat('Bank balance', CM(bank), bank > 0 ? (state.mask ? '' : pct(cashPct, 1, false) + ' of total') : 'not entered'),
+      stat('Total portfolio value', CM(total), 'market value + bank balance'),
+      stat('Invested in stocks', total > 0 ? pct(100 - cashPct, 1, false) : 'n/a', 'share of total'),
+    ),
+    svgBlock(svg, W, 46, 'Holdings versus bank balance', 'pr-stack'),
+    h('div', { class: 'pr-row' }, field('Bank balance (Rs)', bankInput(), 'Typed in here; it is not read from your files.')),
+    h('p', { class: 'pr-hint' }, 'Weights, concentration, P&L and the health score are measured on the holdings only, so adding a bank balance never changes them.'),
+  );
+}
+
 function field(label, input, hint) {
   return h('div', { class: 'pr-field' }, h('label', {}, label), input, hint ? h('small', { class: 'pr-hint' }, hint) : null);
 }
@@ -459,6 +492,7 @@ function renderSidebar(vs) {
 
   const set = h('div', { class: 'pr-sideblock' });
   set.append(h('h4', {}, 'Settings'));
+  set.append(field('Bank balance (Rs)', bankInput(), 'Added to market value for Total portfolio value'));
   set.append(field('Right share price / unit (Rs)', h('input', {
     type: 'number', min: '0', step: 'any', value: state.rightPrice,
     onchange: (e) => { const v = num(e.target.value); if (Number.isFinite(v) && v >= 0) { state.rightPrice = v; render(); } },
@@ -542,7 +576,8 @@ function renderTopbar(result, health) {
       reportButton('btn pr-pdfbtn'),
     ),
     h('div', { class: 'pr-topstats' },
-      h('div', { class: 'pr-tops' }, h('small', {}, 'VALUE'), h('b', {}, CM(result.totalCurrentValue))),
+      state.bankBalance > 0 ? h('div', { class: 'pr-tops' }, h('small', {}, 'TOTAL'), h('b', {}, CM(result.totalCurrentValue + state.bankBalance))) : null,
+      h('div', { class: 'pr-tops' }, h('small', {}, state.bankBalance > 0 ? 'HOLDINGS' : 'VALUE'), h('b', {}, CM(result.totalCurrentValue))),
       h('div', { class: 'pr-tops ' + (result.totalPL >= 0 ? 'ok' : 'bad') }, h('small', {}, 'P&L'), h('b', {}, state.mask ? MASK : (result.totalPL >= 0 ? '+' : '−') + 'Rs ' + compact(Math.abs(result.totalPL)))),
       h('div', { class: 'pr-tops ' + (day >= 0 ? 'ok' : 'bad') }, h('small', {}, 'DAY'), h('b', {}, state.mask ? MASK : (day >= 0 ? '▲ +' : '▼ −') + 'Rs ' + fmtIN(Math.abs(day), 0))),
       h('div', { class: 'pr-tops' }, h('small', {}, 'HEALTH'), h('b', {}, health.score + '/100')),
@@ -1286,7 +1321,9 @@ function renderReport(result, health) {
   ));
   wrap.append(panel('Summary',
     h('div', { class: 'pr-stats pr-stats4' },
-      stat('Portfolio value', CM(result.totalCurrentValue), result.scripCount + ' scrips'),
+      state.bankBalance > 0
+        ? stat('Total portfolio value', CM(result.totalCurrentValue + state.bankBalance), state.mask ? '' : 'holdings ' + compact(result.totalCurrentValue) + ' + bank ' + compact(state.bankBalance))
+        : stat('Portfolio value', CM(result.totalCurrentValue), result.scripCount + ' scrips'),
       stat('Unrealized P&L', state.mask ? MASK : (result.totalPL >= 0 ? '+' : '−') + 'Rs ' + compact(Math.abs(result.totalPL)), state.mask ? '' : P(result.plPct)),
       stat('Health score', health.score + '/100', 'rule-based'),
       stat('Signals', summary.counts.HOLD + ' hold / ' + summary.counts.WATCH + ' watch / ' + summary.counts.SELL + ' sell', summary.counts.PAUSED + ' paused, ' + summary.counts.NA + ' insufficient'),
@@ -1401,6 +1438,7 @@ function renderOverviewV3(result, health) {
   const items = signalItems(result);
   const summary = summarizeSignals(items);
   wrap.append(dataChip());
+  wrap.append(bankPanel(result));
   wrap.append(panel('Attention list', attentionList(items, result)));
   wrap.append(signalSummaryPanel(items, summary));
   const attention = items.filter((i) => sigOf(i) === 'SELL' || (i.market && i.market.trend === 'Downtrend')).length;
@@ -2165,7 +2203,7 @@ function collectReportInput(result, health) {
     info: marketInfo(), cov: coverage(result.rows.map((r) => r.scrip)),
     files: { holdings: fileName(state.holdingsRaw, 'MeroShare CSV'), wacc: fileName(state.waccRaw, 'WACC CSV'), snapshot: fileName(state.snapshotRaw, '') },
     thresholds: state.thresholds, signalSettings: state.signalSettings, signalPreset: state.signalPreset,
-    rightPrice: state.rightPrice, fees: state.fees, targetWeights: state.targetWeights, averaging: state.averaging,
+    rightPrice: state.rightPrice, bankBalance: state.bankBalance || 0, fees: state.fees, targetWeights: state.targetWeights, averaging: state.averaging,
     overrides: state.overrides, shock: state.shock, waccOnly: state.waccOnlyScrips,
     snapshot: state.snapshot, holdings: state.holdings, generatedAt: new Date(),
     getTag: getSectorTag, getMarket: getMarketData,
@@ -2223,6 +2261,7 @@ function clearAll() {
   state.manualScrips = []; state.waccMissingManual = {};
   state.mappingMode = { holdings: false, wacc: false, snapshot: false };
   state.tempMapping = { holdings: null, wacc: null };
+  state.bankBalance = 0;
   state.qtyChoice = {}; state.targetWeights = {}; state.averaging = {};
   state.overrides = {}; state.shock = 0; state.heldOverYear = {}; state.sectorTags = {};
   state.signalSettings = { ...DEFAULT_SIGNAL_SETTINGS, weights: { ...DEFAULT_SIGNAL_SETTINGS.weights } };
