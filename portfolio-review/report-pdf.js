@@ -390,7 +390,7 @@ class Doc {
   }
 
   /* squarified treemap: items [{label, value, color, sub}] */
-  treemap(items, { title, h = 170 } = {}) {
+  treemap(items, { title, h = 170, pctBase } = {}) {
     const list = items.filter((i) => i.value > 0).sort((a, b) => b.value - a.value);
     if (!list.length) return;
     this.ensure(h + 24);
@@ -429,7 +429,7 @@ class Doc {
       this.rect(r.x, r.y, r.w, r.h, { fill: col, stroke: C.white, sw: 1.2 });
       if (r.w > 38 && r.h > 20) {
         this.txt(r.it.label, r.x + 4, r.y + 4, { size: 8, font: 'b', color: C.white, max: r.w - 8 });
-        if (r.h > 32) this.txt(PU((r.it.value / total) * 100, 1), r.x + 4, r.y + 15, { size: 7.4, color: C.white, max: r.w - 8 });
+        if (r.h > 32) this.txt(PU((r.it.value / (pctBase || total)) * 100, 1), r.x + 4, r.y + 15, { size: 7.4, color: C.white, max: r.w - 8 });
       }
     });
     this.y += h + 8;
@@ -575,7 +575,7 @@ export async function generateReport(model, PDFLib) {
     { label: 'Scrips', value: String(R.scripCount), sub: `${R.profitCount} profit / ${R.lossCount} loss` },
   ], 4, 46);
   d.note(`Total portfolio value Rs ${fmtIN(BK.total, 2)} = market value of holdings Rs ${fmtIN(BK.market, 2)} + bank balance Rs ${fmtIN(BK.balance, 2)}`
-    + (BK.balance > 0 ? '.' : ' (no bank balance was entered). Weights, P&L and the health score use holdings only.'), 'info');
+    + (BK.balance > 0 ? '. Stock weights are measured on this total.' : ' (no bank balance was entered, so weights are measured on holdings only).'), 'info');
 
   const sumValues = R.rows.reduce((s, r) => s + (isNum(r.currentValue) ? r.currentValue : 0), 0);
   d.note(R.reconciliation
@@ -662,15 +662,19 @@ export async function generateReport(model, PDFLib) {
   d.newPage(false);
   d.h1('Allocation and performance', 'Where the money sits and how each holding is doing');
   if (BK.balance > 0) d.stacked([{ label: 'Holdings', value: BK.market, color: C.olive }, { label: 'Bank balance', value: BK.balance, color: '#2f6f73' }], { title: `Total portfolio ${CRs(BK.total)}: holdings vs bank balance` });
-  d.treemap(model.byValue.slice(0, 18).map((r, i) => ({ label: r.scrip, value: r.currentValue, color: PALETTE[i % PALETTE.length] })), { title: 'Holdings by value (largest 18)', h: BK.balance > 0 ? 138 : 150 });
+  d.treemap([
+    ...model.byValue.slice(0, 18).map((r, i) => ({ label: r.scrip, value: r.currentValue, color: PALETTE[i % PALETTE.length] })),
+    ...(BK.balance > 0 ? [{ label: 'Bank balance', value: BK.balance, color: '#2f6f73' }] : []),
+  ], { title: 'Share of total portfolio (largest 18 holdings' + (BK.balance > 0 ? ' + bank balance)' : ')'), h: BK.balance > 0 ? 138 : 150, pctBase: BK.total });
 
   const top8 = model.byValue.slice(0, 8);
   const restV = model.byValue.slice(8).reduce((s, r) => s + (isNum(r.currentValue) ? r.currentValue : 0), 0);
   d.cols(() => {
     d.donut([
       ...top8.map((r) => ({ label: r.scrip, value: r.currentValue, note: fmtIN(r.weight, 1) + '%' })),
-      ...(restV > 0 ? [{ label: `Other ${model.byValue.length - 8}`, value: restV, color: '#c9ceb8', note: fmtIN((restV / R.totalCurrentValue) * 100, 1) + '%' }] : []),
-    ], { title: 'Share of portfolio', size: 104, legendW: d.cw - 104 - 22 });
+      ...(restV > 0 ? [{ label: `Other ${model.byValue.length - 8}`, value: restV, color: '#c9ceb8', note: fmtIN((restV / BK.total) * 100, 1) + '%' }] : []),
+      ...(BK.balance > 0 ? [{ label: 'Bank balance', value: BK.balance, color: '#2f6f73', note: fmtIN(BK.pct, 1) + '%' }] : []),
+    ], { title: 'Share of total portfolio', size: 104, legendW: d.cw - 104 - 22 });
   }, () => {
     d.diverging(model.plTop.slice(0, 10).sort((a, b) => b.pl - a.pl).map((r) => ({ label: r.scrip, value: r.pl, text: RsS(r.pl, 0) })),
       { title: 'P&L by scrip (10 largest)', labelW: 40, barH: 9 });
@@ -679,7 +683,7 @@ export async function generateReport(model, PDFLib) {
   d.gap(2);
   d.kpis([
     { label: 'HHI', value: (R.hhi * 100).toFixed(1), sub: 'sum of sq. weights' },
-    { label: 'Eff. holdings', value: R.effectiveHoldings.toFixed(2), sub: '1 / HHI' },
+    { label: 'Eff. holdings', value: R.effectiveHoldings.toFixed(2), sub: BK.balance > 0 ? '1 / HHI, bank = 1' : '1 / HHI' },
     { label: 'Top 1', value: PU(R.top1, 1) }, { label: 'Top 3', value: PU(R.top3, 1) }, { label: 'Top 5', value: PU(R.top5, 1) },
     { label: 'Cost in loss', value: PU(R.pctCostInLoss, 1), sub: 'avg depth ' + PU(R.weightedLossDepth, 1) },
   ], 6, 44);
@@ -723,13 +727,13 @@ export async function generateReport(model, PDFLib) {
       { label: 'ROE %', w: 5.5, align: 'right', get: (r) => (r._tot ? '' : orNA(mk(r) && mk(r).roeAnnual, 1)) },
     ],
     rows: model.byValue, size: 7, headSize: 6.4, pad: 2.1,
-    totals: { scrip: 'Total', _tot: true, currentValue: R.totalCurrentValue, pl: R.totalPL, plPct: R.plPct, weight: 100 },
+    totals: { scrip: 'Total', _tot: true, currentValue: R.totalCurrentValue, pl: R.totalPL, plPct: R.plPct, weight: R.rows.reduce((x, r) => x + (isNum(r.weight) ? r.weight : 0), 0) },
     fit: {
       reserve: 20,
       more: (hid) => ({ scrip: `+${hid.length} more`, _tot: true, currentValue: hid.reduce((s, r) => s + (r.currentValue || 0), 0), pl: hid.reduce((s, r) => s + (isNum(r.pl) ? r.pl : 0), 0), weight: hid.reduce((s, r) => s + (r.weight || 0), 0) }),
     },
   });
-  d.para('Amounts in Rs, rounded to whole rupees; WACC and LTP are per share. WACC includes pending bonus and right units. Signal = rule-based score from -100 to +100 (Hold / Watch / Sell). It is a mechanical summary, not advice; reasons for every signal are on the Signals tab.', { size: 6.8, color: C.mute, gapAfter: 4 });
+  d.para('Amounts in Rs, rounded to whole rupees; WACC and LTP are per share. WACC includes pending bonus and right units. Wt % = market value / total portfolio value x 100' + (BK.balance > 0 ? ` (holdings + bank balance = Rs ${fmtIN(BK.total, 0)}; bank balance is ${PU(BK.pct, 1)} of it).` : '.') + ' Signal = rule-based score from -100 to +100 (Hold / Watch / Sell). It is a mechanical summary, not advice; reasons for every signal are on the Signals tab.', { size: 6.8, color: C.mute, gapAfter: 4 });
 
   if (hasMarket && d.room(190)) {
     const qs = items.filter((i) => i.market && quadrantOf(i));

@@ -260,6 +260,7 @@ function validationSummary() {
 function ctx() {
   return {
     rightPrice: state.rightPrice,
+    bank: state.bankBalance || 0,
     qtyChoice: state.qtyChoice,
     fees: state.fees,
     heldOverYear: state.heldOverYear,
@@ -302,7 +303,7 @@ function bankPanel(result) {
     ),
     svgBlock(svg, W, 46, 'Holdings versus bank balance', 'pr-stack'),
     h('div', { class: 'pr-row' }, field('Bank balance (Rs)', bankInput(), 'Typed in here; it is not read from your files.')),
-    h('p', { class: 'pr-hint' }, 'Weights, concentration, P&L and the health score are measured on the holdings only, so adding a bank balance never changes them.'),
+    h('p', { class: 'pr-hint' }, 'Stock weight = market value ÷ total portfolio value × 100. Concentration, effective holdings and the health score use these weights (the bank balance counts as one position), so a bank balance lowers every stock\'s weight. P&L and cost are measured on holdings only.'),
   );
 }
 
@@ -1418,7 +1419,7 @@ function renderOverview(result, health) {
   const byValueRows = result.rows.slice().sort((a, b) => (b.currentValue || 0) - (a.currentValue || 0));
   wrap.append(panel('Allocation', h('div', { class: 'pr-grid2charts' },
     h('div', {}, h('h4', {}, 'By value (largest 18)'), treemap(byValueRows.slice(0, 18))),
-    h('div', {}, h('h4', {}, 'Share of portfolio'), donut(result.rows.slice().sort((a, b) => b.currentValue - a.currentValue).slice(0, 10).map((r) => ({ label: r.scrip, value: r.currentValue, note: state.mask ? '' : fmtIN(r.weight, 1) + '%' })), 'Allocation by scrip'))),
+    h('div', {}, h('h4', {}, 'Share of portfolio'), donut(result.rows.slice().sort((a, b) => b.currentValue - a.currentValue).slice(0, 10).map((r) => ({ label: r.scrip, value: r.currentValue, note: state.mask ? '' : fmtIN(r.weight, 1) + '%' })).concat(state.bankBalance > 0 ? [{ label: 'Bank balance', value: state.bankBalance, color: '#2f6f73', note: state.mask ? '' : fmtIN(result.cashPct, 1) + '%' }] : []), 'Allocation by scrip'))),
   ));
 
   const plTop = result.rows.filter((r) => Number.isFinite(r.pl)).sort((a, b) => Math.abs(b.pl) - Math.abs(a.pl)).slice(0, 20);
@@ -2011,7 +2012,7 @@ function renderRisk(result) {
   const rtb = h('tbody', {});
   appendInChunks(rtb, result.rows, (r) => {
     const tw = state.targetWeights[r.scrip] ?? 0;
-    const plan = rebalanceTarget(r, tw, result.totalCurrentValue, ctx());
+    const plan = rebalanceTarget(r, tw, result.totalPortfolioValue, ctx());
     return h('tr', {},
       h('td', {}, scripLink(r.scrip)),
       h('td', { class: 'num' }, fmtIN(r.weight, 2) + '%'),
@@ -2045,7 +2046,7 @@ function renderInsights(result) {
   // sector tagging / exposure
   const market = hasMarketData();
   if (market) {
-    wrap.append(panel('Sector exposure', donut(sectorExposure(result.rows, getSectorTag, getMarketData), 'Sector exposure')));
+    wrap.append(panel('Sector exposure', donut(sectorExposure(result.rows, getSectorTag, getMarketData, state.bankBalance), 'Sector exposure')));
   }
   return wrap;
 }
@@ -2115,7 +2116,7 @@ function renderMarketSection(result) {
   ));
 
   // sector donut + tagging
-  const sectors = sectorExposure(rows, getSectorTag, getMarketData);
+  const sectors = sectorExposure(rows, getSectorTag, getMarketData, state.bankBalance);
   const sp = panel('Sector exposure (neutral palette)');
   sp.append(donut(sectors, 'Sector exposure'));
   const tag = h('details', { class: 'pr-drawer' });

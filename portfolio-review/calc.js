@@ -159,9 +159,13 @@ export function applyScrip(row, ctx = {}) {
 export function computePortfolio(rawRows, ctx = {}) {
   const rows = rawRows.map((r) => applyScrip(r, ctx));
   const totalCurrentValue = rows.reduce((s, r) => s + (Number.isFinite(r.currentValue) ? r.currentValue : 0), 0);
+  // Total portfolio value = market value of holdings + bank balance (ctx.bank, typed in by the user).
+  const bank = Number.isFinite(ctx.bank) && ctx.bank > 0 ? ctx.bank : 0;
+  const totalPortfolioValue = totalCurrentValue + bank;
 
+  // Stock weight (%) = market value / total portfolio value x 100
   rows.forEach((r) => {
-    r.weight = totalCurrentValue > 0 && Number.isFinite(r.currentValue) ? (r.currentValue / totalCurrentValue) * 100 : 0;
+    r.weight = totalPortfolioValue > 0 && Number.isFinite(r.currentValue) ? (r.currentValue / totalPortfolioValue) * 100 : 0;
   });
 
   const costRows = rows.filter((r) => r.adjustedCost != null);
@@ -179,14 +183,15 @@ export function computePortfolio(rawRows, ctx = {}) {
   const dayChangePct = prevValue > 0 ? (totalDayChange / prevValue) * 100 : NaN;
 
   const weightsFrac = rows.map((r) => Math.max(0, r.weight) / 100).filter((w) => w > 0);
+  if (bank > 0 && totalPortfolioValue > 0) weightsFrac.push(bank / totalPortfolioValue);   // the bank balance counts as one position
   const hhi = weightsFrac.reduce((s, w) => s + w * w, 0);
   const effectiveHoldings = hhi > 0 ? 1 / hhi : 0;
 
   const sorted = rows.slice().filter((r) => Number.isFinite(r.currentValue)).sort((a, b) => b.currentValue - a.currentValue);
   const sumTop = (n) => sorted.slice(0, n).reduce((s, r) => s + r.currentValue, 0);
-  const top1 = totalCurrentValue > 0 ? (sumTop(1) / totalCurrentValue) * 100 : 0;
-  const top3 = totalCurrentValue > 0 ? (sumTop(3) / totalCurrentValue) * 100 : 0;
-  const top5 = totalCurrentValue > 0 ? (sumTop(5) / totalCurrentValue) * 100 : 0;
+  const top1 = totalPortfolioValue > 0 ? (sumTop(1) / totalPortfolioValue) * 100 : 0;
+  const top3 = totalPortfolioValue > 0 ? (sumTop(3) / totalPortfolioValue) * 100 : 0;
+  const top5 = totalPortfolioValue > 0 ? (sumTop(5) / totalPortfolioValue) * 100 : 0;
 
   const lossRows = costRows.filter((r) => Number.isFinite(r.pl) && r.pl < 0);
   const profitRows = costRows.filter((r) => Number.isFinite(r.pl) && r.pl > 0);
@@ -212,6 +217,9 @@ export function computePortfolio(rawRows, ctx = {}) {
   return {
     rows,
     totalCurrentValue,
+    bankBalance: bank,
+    totalPortfolioValue,
+    cashPct: totalPortfolioValue > 0 ? (bank / totalPortfolioValue) * 100 : 0,
     totalCost,
     totalPL,
     plPct,

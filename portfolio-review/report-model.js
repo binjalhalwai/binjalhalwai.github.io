@@ -64,14 +64,16 @@ export function lossBuckets(result) {
 
 /* ---------- Sector exposure ---------- */
 /** getTag(symbol) -> user tag; getMarket(symbol) -> screener record. Returns [{label, value}]. */
-export function sectorExposure(rows, getTag, getMarket) {
+export function sectorExposure(rows, getTag, getMarket, bank = 0) {
   const sectors = new Map();
   rows.forEach((r) => {
     const m = getMarket(r.scrip);
     const s = getTag(r.scrip) || (m && m.sector) || 'Untagged';
     sectors.set(s, (sectors.get(s) || 0) + (isNum(r.currentValue) ? r.currentValue : 0));
   });
-  return [...sectors.entries()].map(([label, value]) => ({ label, value }));
+  const out = [...sectors.entries()].map(([label, value]) => ({ label, value }));
+  if (isNum(bank) && bank > 0) out.push({ label: 'Bank balance', value: bank, color: '#2f6f73' });
+  return out;
 }
 
 /* ---------- Valuation weighted by portfolio value ---------- */
@@ -145,8 +147,9 @@ export const CALC_NOTES = Object.freeze([
   'Value = adjusted quantity × LTP (previous close is used and flagged if LTP is missing).',
   'Unrealized P&L = value − adjusted cost. Return contribution = scrip P&L ÷ total cost.',
   'Day change = adjusted quantity × (LTP − previous close price). Rows implying a move beyond 10% are excluded.',
-  'HHI = sum of squared portfolio weights; effective holdings = 1 ÷ HHI.',
-  'Total portfolio value = market value of holdings + bank balance. The bank balance is typed in on the page (not read from your files). Weights, concentration, P&L and the health score use holdings only.',
+  'Stock weight = market value of the scrip ÷ total portfolio value × 100, where total portfolio value = market value of holdings + bank balance.',
+  'HHI = sum of squared weights, with the bank balance counted as one position; effective holdings = 1 ÷ HHI. Concentration (top 1/3/5) uses the same base.',
+  'The bank balance is typed in on the page (not read from your files). P&L, cost and day change are measured on holdings only.',
   'Ex-bonus price is an estimate: LTP × quantity ÷ (quantity + bonus). The market price adjusts at book close.',
 ]);
 
@@ -161,11 +164,11 @@ export function buildReportModel(input) {
     getTag, getMarket, signalMeta, signalRules, trendRules, signalDisclaimer, signalPreset, waccOnly, bankBalance = 0,
   } = input;
   const rows = result.rows;
-  const byValue = rows.slice().sort((a, b) => (b.currentValue || 0) - (a.currentValue || 0));
-  const sectors = sectorExposure(rows, getTag, getMarket);
-  const sectorsTagged = sectors.some((s) => s.label !== 'Untagged');
-
   const bank = isNum(bankBalance) && bankBalance > 0 ? bankBalance : 0;
+  const byValue = rows.slice().sort((a, b) => (b.currentValue || 0) - (a.currentValue || 0));
+  const sectors = sectorExposure(rows, getTag, getMarket, bank);
+  const sectorsTagged = sectors.some((s) => s.label !== 'Untagged' && s.label !== 'Bank balance');
+
   const ladder = [0, -10, -20, -30].map((s) => {
     const r = deps.simulate(s, {});
     return { shock: s, value: r.totalCurrentValue, total: r.totalCurrentValue + bank, loss: r.totalCurrentValue - result.totalCurrentValue, pl: r.totalPL };
@@ -175,7 +178,7 @@ export function buildReportModel(input) {
 
   const rebalance = rows.map((r) => {
     const tw = targetWeights[r.scrip] ?? 0;
-    return { row: r, target: tw, plan: deps.rebalanceTarget(r, tw, result.totalCurrentValue) };
+    return { row: r, target: tw, plan: deps.rebalanceTarget(r, tw, result.totalPortfolioValue) };
   });
   const rebalanceUsed = rebalance.some((x) => x.target > 0);
 
@@ -196,7 +199,7 @@ export function buildReportModel(input) {
       screener: { ...info, coverage: cov },
     },
     result, health, rows, byValue, items, summary,
-    bank: { balance: bank, market: result.totalCurrentValue, total: result.totalCurrentValue + bank, pct: result.totalCurrentValue + bank > 0 ? (bank / (result.totalCurrentValue + bank)) * 100 : 0 },
+    bank: { balance: bank, market: result.totalCurrentValue, total: result.totalPortfolioValue, pct: result.cashPct },
     attention: attentionEntries(items, signalSettings),
     trend: trendCounts(items), rsi: rsiZones(items),
     gainers: rows.filter((r) => isNum(r.pl) && r.pl > 0).sort((a, b) => b.pl - a.pl).slice(0, 5),
