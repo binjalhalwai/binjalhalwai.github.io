@@ -105,6 +105,11 @@ jobs:
         env:
           NNH_CONTACT: ${{ secrets.NNH_CONTACT }}
 
+      - name: Apply custom robots.txt (blocks AI training crawlers)
+        run: |
+          test -f robots.txt
+          cp robots.txt public_site/robots.txt
+
       - name: Check the page is not empty
         run: test "$(wc -c < public_site/index.html)" -gt 20000
 
