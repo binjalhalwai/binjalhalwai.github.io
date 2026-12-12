@@ -273,7 +273,12 @@ class Doc {
         let v = c.get(row);
         if (v == null) v = '';
         if (typeof v !== 'object') v = { t: v };
-        const lines = c.wrap ? this.wrap(v.t, widths[i] - pad * 2, size, v.bold ? 'b' : 'r').slice(0, maxLines) : [this.fit(v.t, widths[i] - pad * 2, size, v.bold || isTotal ? 'b' : 'r')];
+        let lines;
+        if (c.wrap) {
+          const all = this.wrap(v.t, widths[i] - pad * 2, size, v.bold ? 'b' : 'r');
+          lines = all.slice(0, maxLines);
+          if (all.length > maxLines) lines[maxLines - 1] = this.fit(lines[maxLines - 1] + ' ...', widths[i] - pad * 2, size);
+        } else lines = [this.fit(v.t, widths[i] - pad * 2, size, v.bold || isTotal ? 'b' : 'r')];
         return { v, lines };
       });
       const rh = Math.max(...cells.map((c) => c.lines.length)) * lh + pad * 1.6;
@@ -507,14 +512,15 @@ class Doc {
 }
 
 /* =========================================================================================
-   Report: exactly five A4 pages
+   Report: exactly six A4 pages (an even number, so a double-sided print has no blank back)
      1  Summary            headline numbers, health, signals, best/worst, attention list
      2  Allocation         treemap, share donut, P&L by scrip, concentration, gainers/losers
      3  Holdings           one merged table (position + signal + trend + P/E + ROE) and signal chart
-     4  Risk & scenarios   loss buckets, stress ladder, valuation, net-if-sold, break-even, pending
-     5  Observations       insights, data quality, method, rules and the disclaimer
-   Every block is sized to fit its page. Tables cap their rows ("+N more holdings") instead of
-   spilling, so five pages stays five pages for any portfolio size.
+     4  Signal details     why each signal fired, fundamentals and technicals, exit estimate, price ranges
+     5  Risk & scenarios   loss buckets, stress ladder, valuation, net-if-sold, break-even, pending
+     6  Observations       insights, data quality, method, rules and the disclaimer
+   Every block is sized to fit its page. Tables cap their rows ("+N more") instead of spilling,
+   so six pages stays six pages for any portfolio size.
    ========================================================================================= */
 const SIG = (i) => (i.signal ? i.signal.signal : 'NA');
 const S0 = (v) => (isNum(v) ? (v > 0 ? '+' : '') + fmtIN(v, 0) : '—');
@@ -581,7 +587,7 @@ export async function generateReport(model, PDFLib) {
   d.note(R.reconciliation
     ? `Reconciliation passed: the sum of scrip values (Rs ${fmtIN(sumValues, 2)}) equals the portfolio value.`
     : 'Reconciliation FAILED: the sum of scrip values does not equal the portfolio value. Check the column mapping before relying on this report.', R.reconciliation ? 'ok' : 'bad');
-  if (R.dayChangeExcluded) d.note(`${R.dayChangeExcluded} previous-close value(s) look wrong and are left out of the day change (see page 5). Fix the column mapping on the Overview tab and download again.`, 'warn');
+  if (R.dayChangeExcluded) d.note(`${R.dayChangeExcluded} previous-close value(s) look wrong and are left out of the day change (see page 6). Fix the column mapping on the Overview tab and download again.`, 'warn');
 
   d.gap(2);
   d.cols(() => {
@@ -653,7 +659,7 @@ export async function generateReport(model, PDFLib) {
 
   if (model.insights.length && d.room(70)) {
     d.gap(4);
-    d.sec('Key observations', 'Rule-based facts about the uploaded files. Not advice. Full list on page 5.');
+    d.sec('Key observations', 'Rule-based facts about the uploaded files. Not advice. Full list on page 6.');
     const fitN = Math.max(1, Math.min(model.insights.length, Math.floor((d.limit - d.y - 8) / 13)));
     d.bullets(model.insights.slice(0, fitN).map((l) => (l.scrip ? l.scrip : '') + l.text), { size: 7.6 });
   }
@@ -745,7 +751,97 @@ export async function generateReport(model, PDFLib) {
     });
   }
 
-  /* ============================== PAGE 4: risk and scenarios ============================== */
+  /* ============================== PAGE 4: signal details and market data ============================== */
+  d.newPage(false);
+  d.h1('Signal details and market data', 'Why each signal fired, the numbers behind it, what an exit would return, and where each price sits');
+  const room4 = () => d.limit - d.y;
+  const cap4 = (frac, rowH, fixed, min = 3) => Math.max(min, Math.floor((room4() * frac - fixed) / rowH));
+  const sigOrder = { SELL: 0, WATCH: 1, PAUSED: 2, NA: 3, HOLD: 4 };      // same order as the Signals tab
+  if (!hasMarket) {
+    d.note('Screener data was not available, so signal reasons, fundamentals, technicals and price ranges cannot be shown. Nothing is estimated.', 'warn');
+  } else {
+    const scAll = items.slice().sort((a, b) => (sigOrder[SIG(a)] - sigOrder[SIG(b)]) || (a.signal.score - b.signal.score));
+    const nSc = cap4(0.42, 31, 44);
+    const bsc = (i, k) => (i.signal.blocks[k] && isNum(i.signal.blocks[k].score) ? String(i.signal.blocks[k].score) : 'n/a');
+    d.sec('Signal scorecard', 'Score from -100 to +100. Blocks: trend, technical, fundamental, position. Agree: + supports, - against, ~ no data.');
+    d.table({
+      cols: [
+        { label: 'Scrip', w: 7, get: (i) => ({ t: i.row.scrip, bold: true }) },
+        { label: 'Signal', w: 9, get: (i) => ({ t: sm[SIG(i)].label, color: C[SIG(i)], bold: true }) },
+        { label: 'Score', w: 5, align: 'right', get: (i) => String(i.signal.score) },
+        { label: 'Conf.', w: 7, get: (i) => i.signal.confidence },
+        { label: 'Trend', w: 5, align: 'right', get: (i) => bsc(i, 0) },
+        { label: 'Tech', w: 4.5, align: 'right', get: (i) => bsc(i, 1) },
+        { label: 'Fund.', w: 4.5, align: 'right', get: (i) => bsc(i, 2) },
+        { label: 'Pos.', w: 4.5, align: 'right', get: (i) => bsc(i, 3) },
+        { label: 'Agree', w: 7, get: (i) => i.signal.agreement.map((a) => (a == null ? '~' : a > 0 ? '+' : a < 0 ? '-' : '0')).join(' ') },
+        { label: 'Main reasons', w: 46, wrap: true, get: (i) => (i.signal.reasons.length ? i.signal.reasons.slice(0, 3).map((r) => r.text).join('; ') : i.signal.detail) },
+      ],
+      rows: scAll.slice(0, nSc), size: 6.7, headSize: 6.3, maxLines: 3, pad: 2.1,
+    });
+    if (scAll.length > nSc) d.para(`+${scAll.length - nSc} more holdings on the Signals tab.`, { size: 6.8, color: C.mute, gapAfter: 7 });
+
+    const fAll = model.byValue.map((r) => itemOf.get(r)).filter(Boolean);
+    const nF = cap4(0.42, 13, 44);
+    const sg = (v) => (isNum(v) ? (v >= 0 ? '+' : '') + v.toFixed(1) + '%' : 'n/a');
+    d.sec('Fundamentals and technicals', `Screener data as of ${info.date || 'n/a'}. Flags are data checks, not advice.`);
+    d.table({
+      cols: [
+        { label: 'Scrip', w: 8, get: (i) => ({ t: i.row.scrip, bold: true }) },
+        { label: 'P/B', w: 5.5, align: 'right', get: (i) => orNA(i.market && i.market.pb) },
+        { label: 'EPS', w: 6, align: 'right', get: (i) => orNA(i.market && i.market.epsTtm) },
+        { label: 'Div. yld', w: 6, align: 'right', get: (i) => orNA(i.market && i.market.dividendYield, 2, '%') },
+        { label: 'Quality', w: 5.5, align: 'right', get: (i) => orNA(i.market && i.market.qualityScore, 0) },
+        { label: 'Valuation', w: 7.5, get: (i) => (i.market && i.market.valuation) || 'n/a' },
+        { label: 'MACD', w: 6, align: 'right', get: (i) => ({ t: orNA(i.market && i.market.macd), color: isNum(i.market && i.market.macd) ? tone(i.market.macd) : C.ink }) },
+        { label: 'ADX', w: 5, align: 'right', get: (i) => orNA(i.market && i.market.adx, 1) },
+        { label: 'vs 20D', w: 6.5, align: 'right', get: (i) => sg(i.market && i.market.distSma20) },
+        { label: 'vs 50D', w: 6.5, align: 'right', get: (i) => sg(i.market && i.market.distSma50) },
+        { label: '52w pos.', w: 6, align: 'right', get: (i) => (i.market && isNum(i.market.rangePos) ? Math.round(i.market.rangePos) + '%' : 'n/a') },
+        { label: 'RS', w: 4.5, align: 'right', get: (i) => orNA(i.market && i.market.rsRank, 0) },
+        { label: 'Flags', w: 14, get: (i) => (i.market && i.market.flags && i.market.flags.length ? i.market.flags.join(', ') : '-') },
+      ],
+      rows: fAll.slice(0, nF), size: 6.8, headSize: 6.3, pad: 2.1,
+    });
+    if (fAll.length > nF) d.para(`+${fAll.length - nF} more holdings on the Fundamentals and Technicals tabs.`, { size: 6.8, color: C.mute, gapAfter: 7 });
+  }
+
+  /* exit estimate by holding (independent of screener data) */
+  {
+    const T4 = model.sellTotal;
+    const nS = Math.floor((room4() * 0.7 - 44) / 13);
+    if (nS >= 4) {
+      const sAll = model.sellRows.slice().sort((a, b) => (b.est.value || 0) - (a.est.value || 0));
+      d.sec('Net if sold today, by holding (estimate)', 'Charges = commission + NEPSE fee + DP charge. Tax = capital gains tax at the rates on the Scenarios tab.');
+      const shown = sAll.length > nS ? sAll.slice(0, nS - 1) : sAll;
+      const hidden = sAll.length > nS ? sAll.slice(nS - 1) : [];
+      const rowsS = hidden.length ? [...shown, { _more: hidden.length, est: {
+        value: hidden.reduce((x, r) => x + (r.est.value || 0), 0), commission: hidden.reduce((x, r) => x + (r.est.commission || 0), 0),
+        nepseFee: hidden.reduce((x, r) => x + (r.est.nepseFee || 0), 0), dp: hidden.reduce((x, r) => x + (r.est.dp || 0), 0),
+        cgt: hidden.reduce((x, r) => x + (r.est.cgt || 0), 0), net: hidden.reduce((x, r) => x + (r.est.net || 0), 0) } }] : shown;
+      d.table({
+        cols: [
+          { label: 'Scrip', w: 12, get: (x) => ({ t: x._more ? `+${x._more} more` : x.row.scrip, bold: true }) },
+          { label: 'Sale value', w: 20, align: 'right', get: (x) => Rs(x.est.value) },
+          { label: 'Charges', w: 16, align: 'right', get: (x) => Rs((x.est.commission || 0) + (x.est.nepseFee || 0) + (x.est.dp || 0)) },
+          { label: 'Tax', w: 14, align: 'right', get: (x) => Rs(x.est.cgt) },
+          { label: 'Net proceeds', w: 20, align: 'right', get: (x) => Rs(x.est.net) },
+          { label: 'Held > 1y', w: 10, align: 'center', get: (x) => (x._more || x._tot ? '' : x.est.heldLong ? 'Yes' : 'No') },
+        ],
+        rows: rowsS, size: 6.9, pad: 2.1,
+        totals: { _tot: true, est: { value: T4.value, commission: T4.charges, nepseFee: 0, dp: 0, cgt: T4.cgt, net: T4.net }, row: { scrip: 'Total' } },
+      });
+    }
+  }
+
+  /* price vs WACC and 52-week range, with whatever room is left */
+  if (hasMarket) {
+    const nB = Math.min(12, Math.floor((room4() - 36) / 22));
+    const bl = model.byValue.map((r) => itemOf.get(r)).filter((i) => i && i.market && isNum(i.row.ltp)).slice(0, nB);
+    if (bl.length >= 3) d.bullet(bl, { title: 'Price vs WACC and 52-week range (largest holdings)' });
+  }
+
+  /* ============================== PAGE 5: risk and scenarios ============================== */
   d.newPage(false);
   d.h1('Risk, valuation and scenarios', 'Stress, valuation, exit estimate and what it takes to break even');
   d.cols(() => {
@@ -862,16 +958,11 @@ export async function generateReport(model, PDFLib) {
     const withPe = items.filter((i) => i.market && isNum(i.market.peAnnual) && i.market.peAnnual > 0 && isNum(i.market.roeAnnual));
     if (withPe.length) {
       d.scatter(withPe.map((i) => ({ label: i.row.scrip, x: i.market.peAnnual, y: i.market.roeAnnual, value: i.row.currentValue || 0, color: C[SIG(i)] })),
-        { title: 'Valuation map: P/E vs ROE (bubble = position value)', xLabel: 'P/E (annualised)', yLabel: 'ROE %', zeroX: false, zeroY: true, h: Math.min(170, Math.max(130, d.limit - d.y - 22)) });
+        { title: 'Valuation map: P/E vs ROE (bubble = position value)', xLabel: 'P/E (annualised)', yLabel: 'ROE %', zeroX: false, zeroY: true, h: Math.min(250, Math.max(130, d.limit - d.y - 22)) });
     }
   }
-  if (hasMarket && d.room(120)) {
-    const maxRows = Math.min(10, Math.floor((d.limit - d.y - 40) / 22));
-    const list = model.byValue.map((r) => itemOf.get(r)).filter((i) => i && i.market && isNum(i.row.ltp)).slice(0, maxRows);
-    if (list.length >= 3) d.bullet(list, { title: 'Price vs WACC and 52-week range (largest holdings)' });
-  }
 
-  /* ============================== PAGE 5: observations, method, disclaimer ============================== */
+  /* ============================== PAGE 6: observations, method, disclaimer ============================== */
   d.newPage(false);
   d.h1('Observations, method and disclaimer', 'Plain rule-based facts, how every number is made, and the limits of this report');
   d.sec('Observations for review', 'Rule-based facts about the uploaded files. Not advice.');
@@ -882,7 +973,7 @@ export async function generateReport(model, PDFLib) {
   const dq = [`Scrips with cost and price: ${R.rows.length - R.missingWacc.length - R.ltpMissing.length} of ${R.rows.length} (${PU(R.dataCompleteness, 1)} complete).`];
   if (R.missingWacc.length) dq.push(`No WACC (cost and P&L left out): ${R.missingWacc.map((r) => r.scrip).join(', ')}.`);
   if (R.ltpMissing.length) dq.push(`No usable price: ${R.ltpMissing.map((r) => r.scrip).join(', ')}.`);
-  if (model.meta.waccOnly && model.meta.waccOnly.length) dq.push(`In the WACC file but not in current holdings: ${model.meta.waccOnly.join(', ')}.`);
+  if (model.meta.waccOnly && model.meta.waccOnly.length) dq.push(`In the WACC file but not in current holdings (${model.meta.waccOnly.length}): ${model.meta.waccOnly.slice(0, 12).join(', ')}${model.meta.waccOnly.length > 12 ? ` and ${model.meta.waccOnly.length - 12} more` : ''}.`);
   if (R.prevCloseFlagged.length) dq.push(`Previous close looks wrong for ${R.prevCloseFlagged.length} scrip(s) (${R.prevCloseFlagged.map((r) => r.scrip + ': ' + r.prevCloseIssue).join('; ')}). They are left out of the day change. Fix the mapping on the Overview tab.`);
   else dq.push('All previous-close values passed the 10% circuit check.');
   d.bullets(dq, { size: 7.6 });
