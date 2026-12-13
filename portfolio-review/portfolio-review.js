@@ -139,11 +139,32 @@ function buildWaccObjects(raw) {
   return { rows: out, rawCount: raw.data.length };
 }
 
+/* ---------- reading uploaded CSV files (phones included) ----------
+   Phones often label a downloaded CSV as application/vnd.ms-excel or text/plain, rename it, or drop the
+   ".csv" ending. So the file picker accepts those types and we judge the file by its CONTENT, not its name. */
+const CSV_ACCEPT = '.csv,.txt,text/csv,text/comma-separated-values,application/csv,application/x-csv,text/plain,application/vnd.ms-excel,application/octet-stream';
+const NOT_CSV_EXT = /\.(xlsx|xlsm|xlsb|xls|pdf|zip|docx?|pptx?|png|jpe?g|heic|webp|gif)$/i;
+
+async function readCsvText(file) {
+  if (!file) return null;
+  const name = file.name || '';
+  const excelMsg = 'That is an Excel/other file, not a CSV. In Excel or MeroShare choose "Save as / Export as CSV", then upload the .csv file.';
+  if (NOT_CSV_EXT.test(name)) { toast(excelMsg, true); return null; }
+  if (typeof file.slice !== 'function') return await file.text();          // the built-in sample files
+  const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+  if (head[0] === 0x50 && head[1] === 0x4b) { toast(excelMsg, true); return null; }                // "PK" = zip/xlsx
+  if (head[0] === 0x25 && head[1] === 0x50) { toast(excelMsg, true); return null; }                // "%P" = PDF
+  const buf = await file.arrayBuffer();
+  if (head[0] === 0xff && head[1] === 0xfe) return new TextDecoder('utf-16le').decode(buf);       // Excel "Unicode text"
+  if (head[0] === 0xfe && head[1] === 0xff) return new TextDecoder('utf-16be').decode(buf);
+  return new TextDecoder('utf-8').decode(buf);
+}
+
 async function handleHoldingsFile(file) {
-  if (!file || !/\.csv$/i.test(file.name)) { toast('Please choose a .csv file.', true); return; }
-  const text = await file.text();
+  const text = await readCsvText(file);
+  if (text == null) return;
   const { headers, data } = rowsToObjects(parseCsv(text));
-  if (!headers.length) { toast('Empty or unreadable CSV.', true); return; }
+  if (!headers.length) { toast('Empty or unreadable file. Please choose the CSV exported from MeroShare.', true); return; }
   const mapping = detectColumns(headers, 'holdings');
   state.holdingsRaw = { file, headers, data, mapping };
   if (!isRequiredDetected(mapping, 'holdings')) { state.mappingMode.holdings = true; }
@@ -152,10 +173,10 @@ async function handleHoldingsFile(file) {
 }
 
 async function handleWaccFile(file) {
-  if (!file || !/\.csv$/i.test(file.name)) { toast('Please choose a .csv file.', true); return; }
-  const text = await file.text();
+  const text = await readCsvText(file);
+  if (text == null) return;
   const { headers, data } = rowsToObjects(parseCsv(text));
-  if (!headers.length) { toast('Empty or unreadable CSV.', true); return; }
+  if (!headers.length) { toast('Empty or unreadable file. Please choose the CSV exported from MeroShare.', true); return; }
   const mapping = detectColumns(headers, 'wacc');
   state.waccRaw = { file, headers, data, mapping };
   if (!isRequiredDetected(mapping, 'wacc')) { state.mappingMode.wacc = true; }
@@ -164,10 +185,10 @@ async function handleWaccFile(file) {
 }
 
 async function handleSnapshotFile(file) {
-  if (!file || !/\.csv$/i.test(file.name)) { toast('Please choose a .csv file.', true); return; }
-  const text = await file.text();
+  const text = await readCsvText(file);
+  if (text == null) return;
   const { headers, data } = rowsToObjects(parseCsv(text));
-  if (!headers.length) { toast('Empty or unreadable CSV.', true); return; }
+  if (!headers.length) { toast('Empty or unreadable file. Please choose the CSV exported from MeroShare.', true); return; }
   const mapping = detectColumns(headers, 'holdings');
   if (!isRequiredDetected(mapping, 'holdings')) { toast('Could not find scrip and quantity columns in the snapshot.', true); return; }
   const res = buildHoldingObjects({ headers, data, mapping });
@@ -177,8 +198,9 @@ async function handleSnapshotFile(file) {
 }
 
 async function handleMarketFile(file) {
-  if (!file || !/\.csv$/i.test(file.name)) { toast('Please choose a .csv file.', true); return; }
-  const n = ingestMarketCsv(await file.text());
+  const mtext = await readCsvText(file);
+  if (mtext == null) return;
+  const n = ingestMarketCsv(mtext);
   state.marketMsg = n ? 'Loaded market data for ' + n + ' symbols (session only).' : 'No usable symbol column found.';
   render();
 }
@@ -361,21 +383,21 @@ function renderUpload() {
 
   const cardA = panel('A. MeroShare portfolio CSV (current holdings)');
   if (state.holdingsRaw) cardA.append(fileInfo('holdings', state.holdingsRaw));
-  else cardA.append(dropzone({ label: 'Choose CSV or drop here', hint: '.csv files only', accept: '.csv,text/csv', onFiles: (f) => handleHoldingsFile(f[0]) }));
+  else cardA.append(dropzone({ label: 'Choose CSV or drop here', hint: 'CSV file (from MeroShare)', accept: CSV_ACCEPT, onFiles: (f) => handleHoldingsFile(f[0]) }));
   wrap.append(cardA);
 
   const cardB = panel('B. WACC CSV (weighted average cost)');
   if (state.waccRaw) cardB.append(fileInfo('wacc', state.waccRaw));
-  else cardB.append(dropzone({ label: 'Choose CSV or drop here', hint: '.csv files only', accept: '.csv,text/csv', onFiles: (f) => handleWaccFile(f[0]) }));
+  else cardB.append(dropzone({ label: 'Choose CSV or drop here', hint: 'CSV file (from MeroShare)', accept: CSV_ACCEPT, onFiles: (f) => handleWaccFile(f[0]) }));
   wrap.append(cardB);
 
   const cardC = panel('Optional: earlier MeroShare snapshot (for Compare)');
   if (state.snapshotRaw) cardC.append(fileInfo('snapshot', state.snapshotRaw));
-  else cardC.append(dropzone({ label: 'Choose earlier CSV (optional)', hint: 'Used only for the Compare tab', accept: '.csv,text/csv', onFiles: (f) => handleSnapshotFile(f[0]) }));
+  else cardC.append(dropzone({ label: 'Choose earlier CSV (optional)', hint: 'Used only for the Compare tab', accept: CSV_ACCEPT, onFiles: (f) => handleSnapshotFile(f[0]) }));
   wrap.append(cardC);
 
   wrap.append(panel('Optional: market / fundamentals CSV',
-    dropzone({ label: 'Choose market CSV (optional)', hint: 'Screener export: symbol, LTP, EPS, P/E, P/B, ROE, dividend yield, sector', accept: '.csv,text/csv', onFiles: (f) => handleMarketFile(f[0]) }),
+    dropzone({ label: 'Choose market CSV (optional)', hint: 'Screener export: symbol, LTP, EPS, P/E, P/B, ROE, dividend yield, sector', accept: CSV_ACCEPT, onFiles: (f) => handleMarketFile(f[0]) }),
     h('p', { class: 'pr-hint' }, 'The site screener data is loaded automatically when available. Market data unlocks valuation and sector modules.'),
   ));
   return wrap;
@@ -486,9 +508,9 @@ function renderSidebar(vs) {
   const add = h('details', { class: 'pr-sideblock' });
   add.append(h('summary', {}, 'Add another file'));
   add.append(h('label', { class: 'pr-mini' }, 'Earlier snapshot (Compare)'));
-  add.append(dropzone({ label: 'Snapshot CSV', hint: 'Optional', accept: '.csv,text/csv', onFiles: (f) => handleSnapshotFile(f[0]) }));
+  add.append(dropzone({ label: 'Snapshot CSV', hint: 'Optional', accept: CSV_ACCEPT, onFiles: (f) => handleSnapshotFile(f[0]) }));
   add.append(h('label', { class: 'pr-mini' }, 'Market / fundamentals CSV'));
-  add.append(dropzone({ label: 'Market CSV', hint: 'Optional', accept: '.csv,text/csv', onFiles: (f) => handleMarketFile(f[0]) }));
+  add.append(dropzone({ label: 'Market CSV', hint: 'Optional', accept: CSV_ACCEPT, onFiles: (f) => handleMarketFile(f[0]) }));
   s.append(add);
 
   const set = h('div', { class: 'pr-sideblock' });
@@ -553,7 +575,7 @@ function renderSidebar(vs) {
     mkt.append(h('a', { class: 'btn gh sm', href: resetMarketSortHref(), target: '_blank', rel: 'noopener' }, 'Open Stock Screener'));
   } else {
     mkt.append(h('p', { class: 'pr-hint' }, 'No screener file. Signals use position data only.'));
-    mkt.append(dropzone({ label: 'Market CSV', hint: 'Optional, session only', accept: '.csv,text/csv', onFiles: (f) => handleMarketFile(f[0]) }));
+    mkt.append(dropzone({ label: 'Market CSV', hint: 'Optional, session only', accept: CSV_ACCEPT, onFiles: (f) => handleMarketFile(f[0]) }));
   }
   s.append(mkt);
   s.append(h('p', { class: 'pr-privacy' }, 'Files stay in this browser and are cleared on refresh. Nothing is stored.'));
@@ -1080,7 +1102,7 @@ function renderSignals(result) {
   if (!hasMarketData()) {
     wrap.append(panel('Signal engine is waiting for market data',
       h('p', { class: 'pr-hint' }, 'Signals combine the site screener with your position. Without screener data only the position block is available, so most holdings show “Insufficient data” instead of a guess.'),
-      dropzone({ label: 'Choose market CSV (optional)', hint: 'Same columns as the screener export', accept: '.csv,text/csv', onFiles: (f) => handleMarketFile(f[0]) }),
+      dropzone({ label: 'Choose market CSV (optional)', hint: 'Same columns as the screener export', accept: CSV_ACCEPT, onFiles: (f) => handleMarketFile(f[0]) }),
     ));
   }
   wrap.append(signalSummaryPanel(items, summary));
@@ -1183,7 +1205,7 @@ function renderFundamentals(result) {
   if (!info.loaded) {
     wrap.append(panel('Fundamentals need screener data',
       h('p', { class: 'pr-hint' }, 'No screener file was available, so this tab stays locked. It never falls back to invented numbers.'),
-      dropzone({ label: 'Choose market CSV', hint: 'Optional, session only', accept: '.csv,text/csv', onFiles: (f) => handleMarketFile(f[0]) }),
+      dropzone({ label: 'Choose market CSV', hint: 'Optional, session only', accept: CSV_ACCEPT, onFiles: (f) => handleMarketFile(f[0]) }),
     ));
     return wrap;
   }
@@ -2057,7 +2079,7 @@ function renderCompare(result) {
   if (!state.snapshot.length) {
     wrap.append(panel('Compare with an earlier snapshot',
       h('p', { class: 'pr-hint' }, 'Upload an earlier MeroShare CSV to see what changed. The snapshot is held in memory only.'),
-      dropzone({ label: 'Choose earlier MeroShare CSV', hint: '.csv only', accept: '.csv,text/csv', onFiles: (f) => handleSnapshotFile(f[0]) }),
+      dropzone({ label: 'Choose earlier MeroShare CSV', hint: '.csv only', accept: CSV_ACCEPT, onFiles: (f) => handleSnapshotFile(f[0]) }),
     ));
     return wrap;
   }
@@ -2095,7 +2117,7 @@ function renderMarketSection(result) {
   if (!info.loaded) {
     wrap.append(panel('Valuation & sector (locked)',
       h('p', { class: 'pr-hint' }, 'Add market / fundamentals data to unlock valuation, sector exposure and dividend estimates. Nothing is faked.'),
-      dropzone({ label: 'Choose market CSV', hint: 'Optional, session only', accept: '.csv,text/csv', onFiles: (f) => handleMarketFile(f[0]) }),
+      dropzone({ label: 'Choose market CSV', hint: 'Optional, session only', accept: CSV_ACCEPT, onFiles: (f) => handleMarketFile(f[0]) }),
     ));
     return wrap;
   }
